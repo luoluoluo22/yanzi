@@ -98,6 +98,24 @@ internal static class ExtensionDataCatalogVerification
         dailyRemote.UpdatedByDeviceId = "some-other-device";
         if (ExtensionStorageService.CanAutoResolveDailySnapshot(dailyItem, dailyNew))
             throw new Exception("Daily snapshot merge crossed device ownership boundary");
+        if (!ExtensionStorageService.IsPortableDataForExtension("any-new-miniapp", "sync/prefs.json") ||
+            ExtensionStorageService.IsPortableDataForExtension("any-new-miniapp", "secrets.json") ||
+            ExtensionStorageService.IsPortableDataForExtension("any-new-miniapp", "sync/temp.tmp") ||
+            !ExtensionStorageService.IsPortableDataForExtension("clipboard-history", "favorites-v3.json"))
+            throw new Exception("Universal portable sync spec check failed");
+        var customDir = Path.Combine(HostAssets.ExtensionsPath, "custom-sync-app");
+        Directory.CreateDirectory(customDir);
+        File.WriteAllText(Path.Combine(customDir, "manifest.json"), "{\"id\":\"custom-sync-app\",\"syncData\":[\"data/*.json\",\"state.json\"]}");
+        if (!ExtensionStorageService.IsPortableDataForExtension("custom-sync-app", "state.json") ||
+            !ExtensionStorageService.IsPortableDataForExtension("custom-sync-app", "data/items.json") ||
+            ExtensionStorageService.IsPortableDataForExtension("custom-sync-app", "other.json"))
+            throw new Exception("Manifest syncData glob check failed");
+        var casService = new PersonalSyncService(new MemoryBackend()); var cas1 = await casService.WriteExtensionDataWithCasAsync("custom-sync-app", "state.json", "{\"v\":1}", 0);
+        var casConflict = false;
+        try { await casService.WriteExtensionDataWithCasAsync("custom-sync-app", "state.json", "{\"v\":2}", 0); }
+        catch (CloudSyncRevisionConflictException) { casConflict = true; }
+        if (!casConflict || cas1.Value.Revision <= 0)
+            throw new Exception("PersonalSync CAS conflict check failed");
         Console.WriteLine("Extension data catalog verification passed: discovery, merging, assets, scoped personal data, backup exclusion");
     }
 

@@ -856,9 +856,90 @@ public sealed partial class LocalAgentApiServer : IDisposable
         return Interlocked.CompareExchange(ref _authenticatedRouter, router, null) ?? router;
     }
 
+    private static readonly string[] ProxyForwardingHeaders =
+    [
+        "CF-Connecting-IP",
+        "CF-Ray",
+        "CF-Visitor",
+        "X-Forwarded-For",
+        "X-Forwarded-Host",
+        "X-Forwarded-Proto",
+        "X-Real-IP",
+        "Forwarded",
+        "Via",
+        "True-Client-IP"
+    ];
+
+    internal static bool IsDirectLocalLoopback(
+        IPAddress? remoteAddress,
+        string? hostHeader,
+        string? originHeader,
+        string? secFetchSiteHeader,
+        Func<string, string?> getHeader)
+    {
+        if (remoteAddress == null || !IPAddress.IsLoopback(remoteAddress))
+        {
+            return false;
+        }
+
+        foreach (var headerName in ProxyForwardingHeaders)
+        {
+            if (!string.IsNullOrWhiteSpace(getHeader(headerName)))
+            {
+                return false;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(hostHeader) ||
+            !Uri.TryCreate($"http://{hostHeader.Trim()}", UriKind.Absolute, out var hostUri))
+        {
+            return false;
+        }
+
+        var host = hostUri.Host;
+        var isLoopbackHost =
+            string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "[::1]", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
+        if (!isLoopbackHost)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(secFetchSiteHeader))
+        {
+            var fetchSite = secFetchSiteHeader.Trim();
+            if (!string.Equals(fetchSite, "none", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(originHeader))
+        {
+            if (!Uri.TryCreate(originHeader.Trim(), UriKind.Absolute, out var originUri) ||
+                !string.Equals(originUri.Authority, hostHeader.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDirectLocalLoopbackRequest(HttpListenerRequest request) =>
+        IsDirectLocalLoopback(
+            request.RemoteEndPoint?.Address,
+            request.Headers["Host"],
+            request.Headers["Origin"],
+            request.Headers["Sec-Fetch-Site"],
+            name => request.Headers[name]);
+
     private bool IsAuthorized(HttpListenerRequest request)
     {
-        if (string.IsNullOrWhiteSpace(_token))
+        if (string.IsNullOrWhiteSpace(_token) || IsDirectLocalLoopbackRequest(request))
         {
             return true;
         }

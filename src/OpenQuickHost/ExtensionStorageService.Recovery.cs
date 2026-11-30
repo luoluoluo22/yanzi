@@ -89,7 +89,19 @@ public static partial class ExtensionStorageService
 
         await ResolveSafeConflictsAsync(cancellationToken);
         var states = ExtensionDataSyncStateStore.Load();
+        var installedIds = Directory.Exists(HostAssets.ExtensionsPath)
+            ? Directory.EnumerateDirectories(HostAssets.ExtensionsPath)
+                .Select(static d => Path.GetFileName(d))
+                .Where(static name => !string.IsNullOrWhiteSpace(name) && !name.StartsWith(".", StringComparison.Ordinal))
+            : Array.Empty<string>();
+        var storageIds = Directory.Exists(StorageRootPath)
+            ? Directory.EnumerateDirectories(StorageRootPath)
+                .Select(static d => Path.GetFileName(d))
+                .Where(static name => !string.IsNullOrWhiteSpace(name) && !name.StartsWith(".", StringComparison.Ordinal))
+            : Array.Empty<string>();
         var known = states.Select(static s => s.ExtensionId)
+            .Concat(installedIds)
+            .Concat(storageIds)
             .Concat(["yanzi-notes", "clipboard-history", "inspiration-board", "yanzi-album",
                 "ext_e9e37068c8284b1e808f5454181fb418", "taskbar-calendar"])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -255,15 +267,22 @@ public static partial class ExtensionStorageService
     // folders: some extensions persist bearer tokens, cookies and browser session data.
     internal static bool IsPortableDataForExtension(string extensionId, string key)
     {
-        if (!ExtensionDevicePolicy.ShouldSyncData(extensionId)) return false;
+        if (!ExtensionDevicePolicy.ShouldSyncData(extensionId, key)) return false;
         if (!IsPortableExtensionFile(key)) return false;
         var relative = key.Replace('\\', '/');
         if (string.Equals(extensionId, "yanzi-notes", StringComparison.OrdinalIgnoreCase))
             return relative.StartsWith("notes/article/", StringComparison.OrdinalIgnoreCase) &&
                    (relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
                     IsPortableBinaryAsset(relative));
+        if (ExtensionDevicePolicy.MatchesDeclaredSyncData(extensionId, relative))
+            return true;
+        if (relative.StartsWith("sync/", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (ExtensionDataSyncStateStore.Get(extensionId, relative) != null)
+            return true;
         if (string.Equals(extensionId, "clipboard-history", StringComparison.OrdinalIgnoreCase))
-            return string.Equals(relative, "favorites-v2.json", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(relative, "favorites-v2.json", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(relative, "favorites-v3.json", StringComparison.OrdinalIgnoreCase);
         if (string.Equals(extensionId, "inspiration-board", StringComparison.OrdinalIgnoreCase))
             return string.Equals(relative, "board-data.json", StringComparison.OrdinalIgnoreCase) ||
                    (relative.StartsWith("boards/", StringComparison.OrdinalIgnoreCase) &&

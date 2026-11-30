@@ -297,13 +297,24 @@ public sealed partial class LocalAgentApiServer
 
         var extensionId = Uri.UnescapeDataString(path["/v1/account-storage/".Length..]);
         var accountId = new OpenQuickHost.Sync.CloudSyncClient(OpenQuickHost.Sync.SyncConfigLoader.Load()).CurrentUserId;
+        var settings = AppSettingsStore.Load();
+        var personalOk = OpenQuickHost.Sync.PersonalSyncBackendFactory.IsConfigured(settings);
+        var effAccount = !string.IsNullOrWhiteSpace(accountId) ? accountId : (personalOk ? "personal-sync" : string.Empty);
         if (request.HttpMethod == "GET")
         {
             var key = GetQueryString(request, "key");
             if (string.IsNullOrWhiteSpace(key)) { await WriteJsonAsync(response, 400, new { error = "key_required" }); return; }
             var value = await OpenQuickHost.Sync.AccountExtensionDataStore.TryReadAsync(extensionId, key);
-            await WriteJsonAsync(response, value.Available ? 200 : 503,
-                new { ok = value.Available, exists = value.Exists, revision = value.Revision, content = value.Content, accountId });
+            if (value.Available) { await WriteJsonAsync(response, 200, new { ok = true, exists = value.Exists, revision = value.Revision, content = value.Content, accountId }); return; }
+            if (personalOk && OpenQuickHost.Sync.ExtensionDevicePolicy.ShouldSyncData(extensionId, key))
+            {
+                var p = await new OpenQuickHost.Sync.PersonalSyncService(settings).TryReadExtensionDataAsync(extensionId, key);
+                var exists = p.Value is { Deleted: false };
+                if (p.Value != null) OpenQuickHost.Sync.ExtensionDataSyncStateStore.MarkSynced(p.Value);
+                await WriteJsonAsync(response, 200, new { ok = true, exists, revision = p.Value?.Revision ?? 0, content = exists ? p.Content : null, accountId = effAccount });
+                return;
+            }
+            await WriteJsonAsync(response, 503, new { ok = false, exists = false, revision = 0L, content = (string?)null, accountId });
             return;
         }
         if (request.HttpMethod == "PUT")
@@ -319,11 +330,21 @@ public sealed partial class LocalAgentApiServer
             try
             {
                 var expectedAccount = GetString(payload, "accountId");
-                if (string.IsNullOrWhiteSpace(expectedAccount) || expectedAccount != accountId)
-                { await WriteJsonAsync(response, 409, new { ok = false, error = "account_changed" }); return; }
-                var value = await OpenQuickHost.Sync.AccountExtensionDataStore.WriteAsync(extensionId, key, content, expectedRevision,
-                    expectedAccountId: expectedAccount);
-                await WriteJsonAsync(response, value.Available ? 200 : 503, new { ok = value.Available, revision = value.Revision, accountId });
+                if (!string.IsNullOrWhiteSpace(accountId))
+                {
+                    if (string.IsNullOrWhiteSpace(expectedAccount) || expectedAccount != accountId) { await WriteJsonAsync(response, 409, new { ok = false, error = "account_changed" }); return; }
+                    var value = await OpenQuickHost.Sync.AccountExtensionDataStore.WriteAsync(extensionId, key, content, expectedRevision, expectedAccountId: expectedAccount);
+                    if (value.Available) { await WriteJsonAsync(response, 200, new { ok = true, revision = value.Revision, accountId }); return; }
+                }
+                if (personalOk && OpenQuickHost.Sync.ExtensionDevicePolicy.ShouldSyncData(extensionId, key))
+                {
+                    if (string.IsNullOrWhiteSpace(expectedAccount) || expectedAccount != effAccount) { await WriteJsonAsync(response, 409, new { ok = false, error = "account_changed" }); return; }
+                    var saved = await new OpenQuickHost.Sync.PersonalSyncService(settings).WriteExtensionDataWithCasAsync(extensionId, key, content, expectedRevision);
+                    OpenQuickHost.Sync.ExtensionDataSyncStateStore.MarkSynced(saved.Value);
+                    await WriteJsonAsync(response, 200, new { ok = true, revision = saved.Value.Revision, accountId = effAccount });
+                    return;
+                }
+                await WriteJsonAsync(response, 503, new { ok = false, revision = 0L, accountId });
             }
             catch (OpenQuickHost.Sync.CloudSyncRevisionConflictException conflict)
             { await WriteJsonAsync(response, 409, new { ok = false, conflict = true, currentRevision = conflict.CurrentRevision }); }

@@ -75,16 +75,14 @@ public sealed partial class PersonalSyncService
     }
 
     public async Task<ExtensionDataWriteResult> WriteExtensionDataTextAsync(
-        string extensionId,
-        string key,
-        string content,
-        CancellationToken cancellationToken = default)
-    {
-        return await RunExclusiveAsync(
-            "write-extension-data",
-            () => WriteExtensionDataCoreAsync(extensionId, key, content, deleted: false, cancellationToken),
-            cancellationToken);
-    }
+        string extensionId, string key, string content, CancellationToken cancellationToken = default) =>
+        await RunExclusiveAsync("write-extension-data",
+            () => WriteExtensionDataCoreAsync(extensionId, key, content, deleted: false, expectedRevision: null, cancellationToken), cancellationToken);
+
+    public async Task<ExtensionDataWriteResult> WriteExtensionDataWithCasAsync(
+        string extensionId, string key, string content, long expectedRevision, CancellationToken cancellationToken = default) =>
+        await RunExclusiveAsync("write-extension-data",
+            () => WriteExtensionDataCoreAsync(extensionId, key, content, deleted: false, expectedRevision: expectedRevision, cancellationToken), cancellationToken);
 
     public async Task<ExtensionDataWriteResult> DeleteExtensionDataAsync(
         string extensionId,
@@ -93,7 +91,7 @@ public sealed partial class PersonalSyncService
     {
         return await RunExclusiveAsync(
             "delete-extension-data",
-            () => WriteExtensionDataCoreAsync(extensionId, key, string.Empty, deleted: true, cancellationToken),
+            () => WriteExtensionDataCoreAsync(extensionId, key, string.Empty, deleted: true, expectedRevision: null, cancellationToken),
             cancellationToken);
     }
 
@@ -102,6 +100,7 @@ public sealed partial class PersonalSyncService
         string key,
         string content,
         bool deleted,
+        long? expectedRevision,
         CancellationToken cancellationToken)
     {
         if (!ExtensionDevicePolicy.ShouldSyncData(extensionId, key))
@@ -142,8 +141,10 @@ public sealed partial class PersonalSyncService
             return new ExtensionDataWriteResult(observed, true);
         }
 
+        if (expectedRevision.HasValue && (observed?.Revision ?? 0) != expectedRevision.Value)
+            throw new CloudSyncRevisionConflictException(AccountExtensionDataStore.BuildObjectId(extensionId, key), "Personal sync revision conflict.", expectedRevision.Value, observed?.Revision ?? 0);
         var localState = ExtensionDataSyncStateStore.Get(extensionId, key);
-        if (observed != null && ExtensionDataObjectStore.HasConcurrentChange(observed, localState, localHash, deleted))
+        if (!expectedRevision.HasValue && observed != null && ExtensionDataObjectStore.HasConcurrentChange(observed, localState, localHash, deleted))
         {
             ExtensionDataSyncStateStore.PreserveConflict(extensionId, key, normalizedContent, observed, deleted);
             throw new InvalidOperationException(

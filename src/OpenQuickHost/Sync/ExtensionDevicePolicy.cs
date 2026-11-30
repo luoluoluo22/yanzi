@@ -112,6 +112,64 @@ public static class ExtensionDevicePolicy
         ForExtension(extensionId) is var policy &&
         policy.AllowsDevice(CurrentDeviceId) && policy.SyncsData;
 
+    public static IReadOnlyList<string> GetDeclaredSyncPatterns(string extensionId)
+    {
+        if (string.IsNullOrWhiteSpace(extensionId) ||
+            extensionId is "." or ".." ||
+            !string.Equals(Path.GetFileName(extensionId), extensionId, StringComparison.Ordinal) ||
+            extensionId.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
+            return Array.Empty<string>();
+        try
+        {
+            var path = Path.Combine(HostAssets.ExtensionsPath, extensionId, "manifest.json");
+            if (!File.Exists(path)) return Array.Empty<string>();
+            using var json = JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
+            foreach (var prop in json.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(prop.Name, "syncData", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(prop.Name, "portableData", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (prop.Value.ValueKind != JsonValueKind.Array) return Array.Empty<string>();
+                var list = new System.Collections.Generic.List<string>();
+                foreach (var item in prop.Value.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String) continue;
+                    var raw = item.GetString()?.Trim().Replace('\\', '/').TrimStart('/');
+                    if (!string.IsNullOrWhiteSpace(raw) && !raw.Contains("..", StringComparison.Ordinal))
+                        list.Add(raw);
+                }
+                return list;
+            }
+        }
+        catch { }
+        return Array.Empty<string>();
+    }
+
+    public static bool MatchesDeclaredSyncData(string extensionId, string relativeKey)
+    {
+        var patterns = GetDeclaredSyncPatterns(extensionId);
+        if (patterns.Count == 0) return false;
+        var key = relativeKey.Replace('\\', '/').TrimStart('/');
+        foreach (var pattern in patterns)
+        {
+            if (MatchesGlob(key, pattern)) return true;
+        }
+        return false;
+    }
+
+    private static bool MatchesGlob(string key, string pattern)
+    {
+        if (string.Equals(key, pattern, StringComparison.OrdinalIgnoreCase)) return true;
+        var regexPattern = "^" + System.Text.RegularExpressions.Regex.Escape(pattern)
+            .Replace("\\*\\*/", "(.*/)?")
+            .Replace("\\*\\*", ".*")
+            .Replace("\\*", "[^/]*")
+            .Replace("\\?", "[^/]") + "$";
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            key, regexPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
     // Per-device runtime snapshots are not global account state.
     public static bool ShouldSyncData(string extensionId, string key) =>
         ShouldSyncData(extensionId) &&
