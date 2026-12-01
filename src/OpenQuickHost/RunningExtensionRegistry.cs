@@ -304,6 +304,26 @@ public static class RunningExtensionRegistry
         }
     }
 
+    public static async Task<bool> TerminateByExtensionIdAndWaitAsync(
+        string? extensionId,
+        int timeoutMs = 4000,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(extensionId)) return false;
+        var targets = GetSnapshot()
+            .Where(x => string.Equals(x.ExtensionId, extensionId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (targets.Count == 0) return false;
+        foreach (var item in targets)
+            TryTerminate(item.InstanceId, out _);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (IsRunning(extensionId) && sw.ElapsedMilliseconds < timeoutMs)
+            await Task.Delay(150, cancellationToken);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        return !IsRunning(extensionId);
+    }
+
     public static int TerminateAll()
     {
         List<RunningExtensionEntry> entries;

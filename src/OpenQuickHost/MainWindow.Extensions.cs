@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -830,9 +830,32 @@ public partial class MainWindow
         }
     }
 
+    private void OnExtensionHotUpdated(string extensionId)
+    {
+        if (string.IsNullOrWhiteSpace(extensionId)) return;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                ReloadLocalExtensionsFromExternal();
+                var cmd = _allCommands.FirstOrDefault(x => string.Equals(x.ExtensionId, extensionId, StringComparison.OrdinalIgnoreCase));
+                if (cmd != null && cmd.Startup?.Mode == "on_app_launch" && !RunningExtensionRegistry.IsRunning(extensionId))
+                {
+                    await ExecuteCommandAsync(cmd, launchSource: "hot-update-relaunch");
+                }
+            }
+            catch (Exception ex)
+            {
+                HostAssets.AppendLog($"Hot-update relaunch skipped: id={extensionId}, error={ex.Message}");
+            }
+        }, DispatcherPriority.Background);
+    }
+
     private void StartStartupExtensions()
     {
         if (!HostRuntimeProfile.OwnsBackgroundServices) return;
+        OpenQuickHost.Sync.PersonalSyncService.ExtensionHotUpdated -= OnExtensionHotUpdated;
+        OpenQuickHost.Sync.PersonalSyncService.ExtensionHotUpdated += OnExtensionHotUpdated;
         _ = Task.Run(async () =>
         {
             // 给软件一点初始化时间

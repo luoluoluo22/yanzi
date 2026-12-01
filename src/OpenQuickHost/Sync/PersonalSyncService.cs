@@ -1506,13 +1506,23 @@ public sealed partial class PersonalSyncService
                 continue;
             }
 
-            var packageBytes = ExtensionPackageService.BuildPackage(command, command.DeclaredVersion);
+            var declaredVersion = command.DeclaredVersion;
+            var packageBytes = ExtensionPackageService.BuildPackage(command, declaredVersion);
             var localContentHash = ComputeSha256(packageBytes);
             existingIds.Add(command.ExtensionId);
             stateMap.TryGetValue(command.ExtensionId, out var previous);
             var contentUnchanged = previous != null && !previous.Deleted &&
                 string.Equals(string.IsNullOrWhiteSpace(previous.LocalContentHash) ? previous.PackageHash : previous.LocalContentHash,
                     localContentHash, StringComparison.OrdinalIgnoreCase);
+            if (!contentUnchanged && previous != null && !previous.Deleted &&
+                string.Equals(previous.Version, declaredVersion, StringComparison.OrdinalIgnoreCase) &&
+                TryAutoBumpManifestPatchVersion(command.ExtensionDirectoryPath, declaredVersion, out var bumpedVersion))
+            {
+                HostAssets.AppendLog($"Personal sync auto-bumped extension version: id={command.ExtensionId} {declaredVersion} -> {bumpedVersion}");
+                declaredVersion = bumpedVersion;
+                packageBytes = ExtensionPackageService.BuildPackage(command, declaredVersion);
+                localContentHash = ComputeSha256(packageBytes);
+            }
             var packageHash = contentUnchanged ? previous!.PackageHash : localContentHash;
             var updatedAtUtc = previous == null
                 ? GetDirectoryLastWriteUtc(command.ExtensionDirectoryPath).ToString("O")
@@ -1522,14 +1532,14 @@ public sealed partial class PersonalSyncService
             var contentChanged = previous == null || previous.Revision <= 0 || !contentUnchanged ||
                                  !string.Equals(previous.Title, command.Title, StringComparison.Ordinal) ||
                                  !string.Equals(previous.Category, command.Category ?? "扩展", StringComparison.Ordinal) ||
-                                 !string.Equals(previous.Version, command.DeclaredVersion, StringComparison.OrdinalIgnoreCase);
+                                 !string.Equals(previous.Version, declaredVersion, StringComparison.OrdinalIgnoreCase);
             var packagePath = contentUnchanged && previous != null ? previous.PackagePath : BuildRemotePackagePath(command.ExtensionId, packageHash);
             var entry = new WebDavSyncEntry
             {
                 ExtensionId = command.ExtensionId,
                 Title = command.Title,
                 Category = command.Category ?? "扩展",
-                Version = command.DeclaredVersion,
+                Version = declaredVersion,
                 PackageHash = packageHash,
                 LocalContentHash = localContentHash,
                 PackagePath = packagePath,
@@ -1759,11 +1769,28 @@ public sealed partial class PersonalSyncService
         }
         catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
         {
+            if (RunningExtensionRegistry.IsRunning(entry.ExtensionId))
+            {
+                HostAssets.AppendLog($"Personal sync hot-stopping running extension for update: id={entry.ExtensionId}");
+                await RunningExtensionRegistry.TerminateByExtensionIdAndWaitAsync(entry.ExtensionId, 4000, cancellationToken);
+                try
+                {
+                    await ReplaceDirectoryFromPackageAsync(Path.Combine(HostAssets.ExtensionsPath, entry.ExtensionId), packageBytes, cancellationToken);
+                    HostAssets.AppendLog($"Personal sync hot-updated extension without host restart: id={entry.ExtensionId} v{entry.Version}");
+                    ExtensionHotUpdated?.Invoke(entry.ExtensionId);
+                    return true;
+                }
+                catch (IOException retryEx) when (retryEx.HResult == unchecked((int)0x80070020) || retryEx.HResult == unchecked((int)0x80070021))
+                {
+                }
+            }
             StagePendingExtensionUpdate(entry, packageBytes);
             HostAssets.AppendLog($"Personal sync extension update deferred until files are released: id={entry.ExtensionId}, reason=sharing-violation");
             return false;
         }
     }
+
+    internal static event Action<string>? ExtensionHotUpdated;
 
     private static Task ReplaceDirectoryFromPackageAsync(string targetDirectory, byte[] packageBytes, CancellationToken cancellationToken)
         => SyncPackageSafety.ReplaceDirectoryAsync(targetDirectory, packageBytes, cancellationToken);
@@ -1799,7 +1826,7 @@ public sealed partial class PersonalSyncService
                 var bytes = File.ReadAllBytes(zipPath);
                 SyncPackageSafety.VerifyHash(bytes, entry.PackageHash);
                 var targetDir = SyncPackageSafety.ResolveExtensionDirectory(HostAssets.ExtensionsPath, entry.ExtensionId);
-                SyncPackageSafety.ReplaceDirectoryAsync(targetDir, bytes, CancellationToken.None).GetAwaiter().GetResult();
+                for (var attempt = 1; ; attempt++) { try { SyncPackageSafety.ReplaceDirectoryAsync(targetDir, bytes, CancellationToken.None).GetAwaiter().GetResult(); break; } catch (IOException) when (attempt < 3) { Thread.Sleep(250); } }
                 try { File.Delete(zipPath); File.Delete(metaPath); } catch { }
                 applied++;
                 HostAssets.AppendLog($"Applied deferred update at startup: {entry.ExtensionId} v{entry.Version}");
@@ -2022,6 +2049,39 @@ public sealed partial class PersonalSyncService
         return true;
     }
 
+    internal static bool TryAutoBumpManifestPatchVersion(string extensionDirectoryPath, string currentVersion, out string nextVersion)
+    {
+        nextVersion = string.Empty;
+        if (!TryIncrementPatchVersion(currentVersion, out var bumped)) return false;
+        var manifestPath = Path.Combine(extensionDirectoryPath, "manifest.json");
+        if (!File.Exists(manifestPath)) return false;
+        try
+        {
+            var raw = File.ReadAllText(manifestPath, Encoding.UTF8);
+            var node = System.Text.Json.Nodes.JsonNode.Parse(raw) as System.Text.Json.Nodes.JsonObject;
+            if (node == null || !node.ContainsKey("version")) return false;
+            node["version"] = bumped;
+            File.WriteAllText(manifestPath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            nextVersion = bumped;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    internal static bool TryIncrementPatchVersion(string? versionText, out string nextVersion)
+    {
+        nextVersion = string.Empty;
+        var raw = (versionText ?? string.Empty).Trim();
+        if (raw.Length == 0) return false;
+        var prefix = raw.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? raw.Substring(0, 1) : string.Empty;
+        var clean = prefix.Length > 0 ? raw.Substring(1) : raw;
+        var parts = clean.Split('.');
+        if (parts.Length < 2 || parts.Length > 4) return false;
+        if (!int.TryParse(parts[^1], out var last) || last < 0) return false;
+        if (parts.Length == 2) nextVersion = $"{prefix}{parts[0]}.{parts[1]}.1";
+        else { parts[^1] = (last + 1).ToString(); nextVersion = prefix + string.Join('.', parts); }
+        return true;
+    }
     private static DateTimeOffset ParseTimestamp(string value)
     {
         return DateTimeOffset.TryParse(value, out var timestamp)
