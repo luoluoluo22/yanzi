@@ -1765,6 +1765,13 @@ public sealed partial class PersonalSyncService
         try
         {
             await ReplaceDirectoryFromPackageAsync(Path.Combine(HostAssets.ExtensionsPath, entry.ExtensionId), packageBytes, cancellationToken);
+            if (RunningExtensionRegistry.IsRunning(entry.ExtensionId))
+            {
+                HostAssets.AppendLog($"Personal sync hot-stopping running extension after update: id={entry.ExtensionId}");
+                await RunningExtensionRegistry.TerminateByExtensionIdAndWaitAsync(entry.ExtensionId, 4000, cancellationToken);
+                HostAssets.AppendLog($"Personal sync hot-updated extension without host restart: id={entry.ExtensionId} v{entry.Version}");
+                ExtensionHotUpdated?.Invoke(entry.ExtensionId);
+            }
             return true;
         }
         catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
