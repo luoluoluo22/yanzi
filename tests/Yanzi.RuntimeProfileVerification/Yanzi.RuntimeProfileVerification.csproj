@@ -2,11 +2,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
-    <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Yanzi.UI.Wpf\Yanzi.UI.Wpf.csproj"/>
+    <ProjectReference Include="..\..\src\OpenQuickHost\OpenQuickHost.csproj" />
   </ItemGroup>
 </Project>

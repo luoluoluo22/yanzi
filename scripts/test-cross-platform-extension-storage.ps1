@@ -1,4 +1,4 @@
-﻿param(
+param(
     [int]$Port = 8803,
     [string]$Serial = "emulator-5554"
 )
@@ -10,7 +10,7 @@ $ConfigPath = Join-Path $RepoRoot "cloudflare\wrangler.toml"
 $TestArtifact = Join-Path $env:TEMP ("YanziDev/test-cross-platform-extension-storage/" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $TestArtifact | Out-Null
 $WorkerState = Join-Path $TestArtifact "worker-state"
-$VerifyProject = Join-Path $RepoRoot "src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj"
+$VerifyProject = Join-Path $RepoRoot "tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj"
 $Adb = "F:\SDK\platform-tools\adb.exe"
 $Package = "cc.luoluoluo.yanzi.mobile"
 $ExtensionId = "cross-platform-storage"

@@ -617,7 +617,7 @@ src/OpenQuickHost/Sync/CloudSyncClient.cs
 验证：
 
 ```text
-src/Yanzi.SyncVerification/AccountExtensionBridgeVerification.cs
+tests/Yanzi.SyncVerification/AccountExtensionBridgeVerification.cs
 scripts/test-cloud-object-sync.ps1
 scripts/test-device-presence.ps1
 scripts/test-mobile-extension-storage.ps1

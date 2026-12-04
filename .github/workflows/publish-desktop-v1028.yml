@@ -31,9 +31,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet build src/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -p:SkipStopRunningApp=true -v:quiet
+          dotnet build tests/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -p:SkipStopRunningApp=true -v:quiet
           if ($LASTEXITCODE -ne 0) { throw 'Capability build failed' }
-          dotnet src/Yanzi.CapabilityVerification/bin/Release/net9.0-windows/Yanzi.CapabilityVerification.dll --lanzou
+          dotnet tests/Yanzi.CapabilityVerification/bin/Release/net9.0-windows/Yanzi.CapabilityVerification.dll --lanzou
           if ($LASTEXITCODE -ne 0) { throw 'Lanzou capability tests failed' }
           node tests/lanzou-network-observer.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Network observer tests failed' }

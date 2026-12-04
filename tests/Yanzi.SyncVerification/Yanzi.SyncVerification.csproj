@@ -10,6 +10,6 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
-    <ProjectReference Include="..\OpenQuickHost\OpenQuickHost.csproj" />
+    <ProjectReference Include="..\..\src\OpenQuickHost\OpenQuickHost.csproj" />
   </ItemGroup>
 </Project>

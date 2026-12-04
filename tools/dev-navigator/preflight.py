@@ -34,7 +34,7 @@ UI_POLICY = {
     "browser-helper": "hidden desktop does not reproduce browser-extension UI/permissions",
 }
 UI_PATHS = ("src/OpenQuickHost/MainWindow", "src/OpenQuickHost/SettingsWindow",
-            "src/Yanzi.UI.Wpf/", "src/Yanzi.UiTesting/")
+            "src/Yanzi.UI.Wpf/", "tests/Yanzi.UiTesting/")
 CHOOSE_NEXT = [
     "确认目标行为及可测量验收条件；不要把业务描述直接当作实现细节。",
     "核对当前运行实例、真实配置与版本，确定最小可修改范围。",

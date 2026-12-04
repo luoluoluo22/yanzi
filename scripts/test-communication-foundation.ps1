@@ -1,4 +1,4 @@
-﻿param()
+param()
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -24,7 +24,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Android transport verification failed: $verification" }
     }
 
-    & dotnet run --project src/Yanzi.CoreVerification -c Release
+    & dotnet run --project tests/Yanzi.CoreVerification -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Shared account and settings concurrency verification failed.' }
     & (Join-Path $PSScriptRoot 'test-network-retry.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Desktop transport verification failed.' }

@@ -1,4 +1,4 @@
-﻿param([int]$Port = 8812, [string]$Serial = "emulator-5554")
+param([int]$Port = 8812, [string]$Serial = "emulator-5554")
 $ErrorActionPreference = "Stop"
 if ($Serial -notmatch '^emulator-\d+$') { throw "Notes integration tests require an emulator." }
 . (Join-Path $PSScriptRoot "dev-test-worker.ps1")
@@ -23,7 +23,7 @@ $token = $unsigned + '.' + (Base64Url ($hmac.ComputeHash([Text.Encoding]::UTF8.G
 $base = "http://127.0.0.1:$Port"
 function Bridge([string]$operation, [string]$content = '', [long]$revision = 0) {
     $root = Join-Path $artifact ([Guid]::NewGuid().ToString('N'))
-    $argv = @('run','--project',(Join-Path $repo 'src\Yanzi.SyncVerification'),'--no-build','--',
+    $argv = @('run','--project',(Join-Path $repo 'tests\Yanzi.SyncVerification'),'--no-build','--',
         '--account-extension-bridge','--operation',$operation,'--root',$root,'--base-url',$base,
         '--token',$token,'--user-id',$user,'--extension-id','yanzi-notes','--key','notes/sync.v1.json')
     if ($operation -eq 'write') {

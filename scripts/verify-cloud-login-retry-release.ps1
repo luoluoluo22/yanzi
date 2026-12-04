@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$project=Join-Path $root 'src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj'
+$project=Join-Path $root 'tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj'
 $hostProject=Join-Path $root 'src\OpenQuickHost\OpenQuickHost.csproj'
 [xml]$versionXml=Get-Content -LiteralPath $hostProject -Raw -Encoding UTF8
 if ($versionXml.Project.PropertyGroup.Version -ne '1.0.21') { throw 'Unexpected host version.' }

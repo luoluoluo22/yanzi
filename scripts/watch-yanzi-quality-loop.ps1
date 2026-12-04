@@ -18,7 +18,7 @@ $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if($OriginId -notmatch '^[0-9a-fA-F-]{36}$'){throw 'Specify a bound origin UUID, not a guessed tab ID'}
 function SourceFingerprint {
-    $paths = @('src/Yanzi.Capture', 'src/Yanzi.UiTesting', 'tools/yanzi-ui-test-samples',
+    $paths = @('src/Yanzi.Capture', 'tests/Yanzi.UiTesting', 'tools/yanzi-ui-test-samples',
       'tools/yanzi-ui-test-runner', 'tools/chatgpt-bridge', 'browser-extension')
     $seen = New-Object System.Collections.Generic.List[string]
     foreach($item in $paths) {

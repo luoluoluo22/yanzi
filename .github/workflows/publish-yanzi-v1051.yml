@@ -44,7 +44,7 @@ jobs:
       - name: Verify Windows user environment propagation
         shell: pwsh
         run: |
-          dotnet run --project src/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -- --windows-env
+          dotnet run --project tests/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -- --windows-env
           if ($LASTEXITCODE -ne 0) { throw 'Windows environment verification failed' }
 
       - name: Build Windows installer assets

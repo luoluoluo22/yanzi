@@ -1,4 +1,4 @@
-﻿param([switch]$AllowPhysicalDev, [string]$Serial = '')
+param([switch]$AllowPhysicalDev, [string]$Serial = '')
 $ErrorActionPreference = 'Stop'
 if (-not $AllowPhysicalDev) { throw 'Use -AllowPhysicalDev for the isolated DEV phone receiver.' }
 $adb = 'F:\SDK\platform-tools\adb.exe'
@@ -36,7 +36,7 @@ $bytes = New-Object byte[] 3145729
 $photo = Join-Path $root ('pc-photo-'+$id+'.png')
 [IO.File]::WriteAllBytes($photo,[Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII='))
 $ids = @([Guid]::NewGuid().ToString('N'),[Guid]::NewGuid().ToString('N'))
-$verify = Join-Path (Split-Path -Parent $PSScriptRoot) 'src\Yanzi.CapabilityVerification\bin\Debug\net9.0-windows\Yanzi.CapabilityVerification.dll'
+$verify = Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\Yanzi.CapabilityVerification\bin\Debug\net9.0-windows\Yanzi.CapabilityVerification.dll'
 $securePair = $null
 $desktopFixtureRoot = Join-Path $root 'desktop'
 New-Item -ItemType Directory -Force -Path $desktopFixtureRoot | Out-Null

@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$SkipDesktopBuild,
     [switch]$SkipAndroidBuild,
     [switch]$SkipSyncVerification,
@@ -60,7 +60,7 @@ try {
     if (-not $SkipSyncVerification) {
         Write-Host ""
         Write-Host "Running sync verification..."
-        dotnet run --project ".\src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj"
+        dotnet run --project ".\tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj"
         if ($LASTEXITCODE -ne 0) { throw "Sync verification failed." }
     }
 

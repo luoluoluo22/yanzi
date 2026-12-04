@@ -1,4 +1,4 @@
-﻿param([int]$Port = 8811, [switch]$SkipBuild, [switch]$IncludeFinalScreenOff, [switch]$VerifyAccountLan, [switch]$CapabilitiesOnly, [switch]$VerifyAlbumWorkflow, [string]$Serial = '', [switch]$SkipInstall)
+param([int]$Port = 8811, [switch]$SkipBuild, [switch]$IncludeFinalScreenOff, [switch]$VerifyAccountLan, [switch]$CapabilitiesOnly, [switch]$VerifyAlbumWorkflow, [string]$Serial = '', [switch]$SkipInstall)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $clipboardSnapshot = New-Object System.Windows.Forms.DataObject
@@ -108,7 +108,7 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'Android build failed.' }
     & (Join-Path $PSScriptRoot 'dev-desktop-loop.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Desktop build and restart failed.' }
-    dotnet build (Join-Path $repo 'src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj') -p:BuildProjectReferences=false -p:SkipStopRunningApp=true -v:q
+    dotnet build (Join-Path $repo 'tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj') -p:BuildProjectReferences=false -p:SkipStopRunningApp=true -v:q
     if ($LASTEXITCODE -ne 0) { throw 'Windows verification build failed.' }
 }
 if (-not $SkipInstall) {
@@ -147,7 +147,7 @@ try {
     $headers = @{Authorization="Bearer $token"}
     $fixturePath = Join-Path $artifact 'fixture.json'
     [IO.File]::WriteAllText($fixturePath, (@{root=$desktopRoot;baseUrl=$base;token=$token;userId=$user;desktopDeviceId=$desktopDevice;verifyAccountLan=[bool]$VerifyAccountLan;verifyAlbumWorkflow=[bool]$VerifyAlbumWorkflow} | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-    $verify = Join-Path $repo 'src\Yanzi.SyncVerification\bin\Debug\net9.0-windows\Yanzi.SyncVerification.exe'
+    $verify = Join-Path $repo 'tests\Yanzi.SyncVerification\bin\Debug\net9.0-windows\Yanzi.SyncVerification.exe'
     $desktop = Start-Process $verify -ArgumentList @('--mobile-message-bridge',('"'+$fixturePath+'"')) -WindowStyle Hidden -RedirectStandardOutput (Join-Path $artifact 'desktop.stdout') -RedirectStandardError (Join-Path $artifact 'desktop.stderr') -PassThru
     WaitUntil {
         if ($desktop.HasExited) { throw 'Isolated Windows bridge exited; see desktop.stderr.' }

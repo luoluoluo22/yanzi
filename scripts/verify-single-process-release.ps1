@@ -10,14 +10,14 @@ if (Test-Path -LiteralPath $runtimeProject) { throw 'Independent runtime project
 $source=Get-Content (Join-Path $root 'src\OpenQuickHost\App.xaml.cs') -Raw -Encoding UTF8
 if ($source -notmatch 'LegacyRuntimeMigrationService.StopManagedProcesses') { throw 'Missing legacy runtime migration.' }
 if ($source -match 'RuntimeConnection\.(EnsureAvailableAsync|AttachAsync)') { throw 'Unexpected Runtime attachment in startup.' }
-$verification=Join-Path $root 'src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj'
+$verification=Join-Path $root 'tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj'
 & dotnet build $verification -c Release --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
 foreach ($check in @('--single-process','--cloud-login-retry','--vip-version-policy')) {
     & dotnet run --project $verification -c Release --no-build -- $check
     if ($LASTEXITCODE -ne 0) { throw "Regression failed: $check" }
 }
-$profile=Join-Path $root 'src\Yanzi.RuntimeProfileVerification\Yanzi.RuntimeProfileVerification.csproj'
+$profile=Join-Path $root 'tests\Yanzi.RuntimeProfileVerification\Yanzi.RuntimeProfileVerification.csproj'
 & dotnet run --project $profile -c Release --no-build
 if ($LASTEXITCODE -ne 0) { throw 'Stable profile regression failed.' }
 $payload=Join-Path $root '.artifacts\publish\win-x64'

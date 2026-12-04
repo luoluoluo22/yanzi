@@ -72,7 +72,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet run --project src/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -- --warehouse-capability-ui
+          dotnet run --project tests/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj -c Release -- --warehouse-capability-ui
           if ($LASTEXITCODE -ne 0) { throw 'Capability catalog UI verification failed' }
       - name: Build installer
         shell: pwsh

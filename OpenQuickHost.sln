@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -13,19 +13,19 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.Platform.Mac", "src\Y
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.Avalonia", "src\Yanzi.Avalonia\Yanzi.Avalonia.csproj", "{B0F0C0F2-DB34-4E72-88DE-5A8E12219CFB}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.SyncVerification", "src\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj", "{068E7D53-94FB-44B9-9B3B-DA1F82731D98}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.SyncVerification", "tests\Yanzi.SyncVerification\Yanzi.SyncVerification.csproj", "{068E7D53-94FB-44B9-9B3B-DA1F82731D98}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.Capture", "src\Yanzi.Capture\Yanzi.Capture.csproj", "{16D04E9A-7FEA-4EC1-8180-9A71EF35767D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.Core", "src\Yanzi.Core\Yanzi.Core.csproj", "{38857CB3-F5A1-44BF-9125-524554C0193A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.CoreVerification", "src\Yanzi.CoreVerification\Yanzi.CoreVerification.csproj", "{8B11FCC7-5A79-47D6-89A8-9D37305B206A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.CoreVerification", "tests\Yanzi.CoreVerification\Yanzi.CoreVerification.csproj", "{8B11FCC7-5A79-47D6-89A8-9D37305B206A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.RuntimeProfileVerification", "src\Yanzi.RuntimeProfileVerification\Yanzi.RuntimeProfileVerification.csproj", "{DBB3B4F9-F717-455E-8A72-8827AC8D3166}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.RuntimeProfileVerification", "tests\Yanzi.RuntimeProfileVerification\Yanzi.RuntimeProfileVerification.csproj", "{DBB3B4F9-F717-455E-8A72-8827AC8D3166}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.UI.Wpf", "src\Yanzi.UI.Wpf\Yanzi.UI.Wpf.csproj", "{592A89A9-02DF-4F81-8429-BD21900CAFBD}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.UI.Verification", "src\Yanzi.UI.Verification\Yanzi.UI.Verification.csproj", "{24348686-CF93-4CC8-A411-1E122A2E9427}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.UI.Verification", "tests\Yanzi.UI.Verification\Yanzi.UI.Verification.csproj", "{24348686-CF93-4CC8-A411-1E122A2E9427}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Yanzi.UI.Gallery", "src\Yanzi.UI.Gallery\Yanzi.UI.Gallery.csproj", "{E99C3F83-66AD-4F4B-A7F0-D7D35B80D2CA}"
 EndProject

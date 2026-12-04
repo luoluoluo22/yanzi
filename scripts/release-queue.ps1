@@ -118,7 +118,7 @@ function Publish-Later($item,$state,[string]$cause){
   $item.status='building';Save-State $state
   Check 'restore' 'dotnet.exe' @('restore','src/OpenQuickHost/OpenQuickHost.csproj','--ignore-failed-sources','--verbosity','quiet') $work
   Check 'build' 'dotnet.exe' @('build','src/OpenQuickHost/OpenQuickHost.csproj','-c','Release','--no-restore','-p:RunAnalyzers=false','-v:q') $work
-  Check 'capability' 'dotnet.exe' @('run','--project','src/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj','-c','Release','--no-restore','--','--warehouse-capability-ui') $work
+  Check 'capability' 'dotnet.exe' @('run','--project','tests/Yanzi.CapabilityVerification/Yanzi.CapabilityVerification.csproj','-c','Release','--no-restore','--','--warehouse-capability-ui') $work
   Check 'deploy-receiver' 'powershell.exe' @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','scripts/test-device-deploy-agent.ps1') $work
   if($target -ne $version){
    & git.exe -C $work add src/OpenQuickHost/OpenQuickHost.csproj

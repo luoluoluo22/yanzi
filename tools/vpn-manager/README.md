@@ -23,7 +23,7 @@
 ## 开发验证
 ```powershell
 dotnet run --project tests/vpn-manager/VpnManager.Verification.csproj -c Release -- --ui-smoke --install-core
-dotnet run --project src/Yanzi.SyncVerification/Yanzi.SyncVerification.csproj -c Release -- --extension-data-catalog-tests
+dotnet run --project tests/Yanzi.SyncVerification/Yanzi.SyncVerification.csproj -c Release -- --extension-data-catalog-tests
 dotnet build src/OpenQuickHost/OpenQuickHost.csproj -c Release
 ```
 

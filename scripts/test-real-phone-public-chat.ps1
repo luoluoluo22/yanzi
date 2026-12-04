@@ -1,4 +1,4 @@
-﻿param([switch]$TextOnly, [string]$Serial = '')
+param([switch]$TextOnly, [string]$Serial = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $adb = 'F:\SDK\platform-tools\adb.exe'
@@ -43,7 +43,7 @@ try {
     $desktopId = (Get-Content (Join-Path $existing 'device-identity.json') -Raw | ConvertFrom-Json).deviceId
     $fixturePath = Join-Path $artifact 'fixture.json'
     [IO.File]::WriteAllText($fixturePath,(@{root=$root;baseUrl=$base;desktopDeviceId=$desktopId;useExistingAccount=$true} | ConvertTo-Json -Compress))
-    $exe = Join-Path $repo 'src\Yanzi.SyncVerification\bin\Debug\net9.0-windows\Yanzi.SyncVerification.exe'
+    $exe = Join-Path $repo 'tests\Yanzi.SyncVerification\bin\Debug\net9.0-windows\Yanzi.SyncVerification.exe'
     $process = Start-Process -FilePath $exe -ArgumentList @('--mobile-message-bridge',('"'+$fixturePath+'"')) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $artifact 'desktop.stdout') -RedirectStandardError (Join-Path $artifact 'desktop.stderr')
     $end = (Get-Date).AddSeconds(40)
     while (-not (Test-Path (Join-Path $root 'ready'))) {
