@@ -1,4 +1,4 @@
-﻿namespace OpenQuickHost;
+namespace OpenQuickHost;
 
 /// <summary>
 /// 宿主内置能力注册入口。
@@ -90,7 +90,6 @@ public static class YanziBuiltinCapabilityRegistration
         YanziCapabilityProviderSdk.RegisterProvider("yanzi-host", YanziJianyingCapabilityProvider.Create());
         YanziCapabilityProviderSdk.RegisterProvider("yanzi-host", YanziVisualStudioCapabilityProvider.Create());
         YanziCapabilityProviderSdk.RegisterProvider("yanzi-host", YanziBrowserCapabilityProvider.Create());
-        YanziCapabilityProviderSdk.RegisterProvider("yanzi-host", YanziCnblogsCapabilityProvider.Create());
         YanziCapabilityProviderSdk.RegisterProvider("yanzi-host", YanziGitCapabilityProvider.Create());
         HostAssets.AppendLog("[Capabilities] Git registered: " + string.Join(",",
             YanziCapabilityRegistry.List()
