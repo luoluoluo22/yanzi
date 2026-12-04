@@ -3,8 +3,6 @@
 所有 AI 编程助手、子 Agent、台式机/笔记本/远程服务器的开发任务，都应优先阅读：
 
 1. [持续开发、即时验证、及时合并、按需发布](docs/development-integration-release-policy.md)（2026-10-10 起最高优先级的开发/发布分离规则）
-2. [.agents/AGENTS.md](.agents/AGENTS.md)（平台、编码、扩展和具体调试约束）
-3. [正式部署与回滚门禁](docs/continuous-improvement/PRODUCTION_DEPLOYMENT_POLICY.md)（仅在确实需要安装/发布时适用）
 4. [**Windows 小程序开发七步工作流（必读）**](docs/miniapps/DEVELOPMENT_WORKFLOW.md)（凡新增、修复、测试或安装用户小程序，均先查真实用户目录，不能在宿主 Git 仓库写小程序源码）
 
 **开发前统一检查（2026-10-31）。** 宿主/共享 UI/接口开发前，优先执行 `scripts/dev-preflight.ps1 -Query '<功能描述>'`，一次返回功能源码、界面事件、改动影响和测试清单；有明确行为的 UI 修复补充 `-Expect` 与 `-Preserve`，需要时显式启用 `-RunTargeted` 和 `-RunHiddenUi`。其专项 UI 测试仍不等于真实用户桌面操作验收。详见 [开发前检查](docs/dev-preflight.md)。单独追查底层符号时可继续运行 `scripts/dev-locate.ps1 -Mode find -Query '<用户描述>'`；如果涉及界面，再运行 `-Mode ui -Query '<控件文案或事件名>'`，并在修改前记录预期行为、保持不变的约束及对应测试。修改后运行 `-Mode impact -Paths <改动文件>`（或 `-Base <基线提交>`），核对建议测试及 `REVIEW_UNMAPPED`。索引未匹配不表示零风险，不得因此跳过代码审查与测试。详情：[开发功能导航](tools/dev-navigator/README.md)。该索引仅作为代码导航辅助，不改变小程序唯一真实开发目录与按需发布规则。
@@ -28,3 +26,8 @@
 **Commit ≠ Merge ≠ Release。** 开发允许隔离分支 WIP 提交，合并 main 前必须完成必要验证；验证通过后及时集成，不要攒到发布前。默认只推送代码，不自动打 Tag、发布安装包、更新正式宿主或重启用户程序。已有 Cloudflare main 自动部署属于例外，涉及其触发路径时须先批准生产部署并确认迁移安全。旧规则冲突时，以新开发规范为准。
 
 **工作树数量控制**：创建任何新 Git worktree 之前，先阅读 [工作树生命周期规范](docs/worktree-retention-policy.md)，运行 scripts/check-worktree-cap.ps1。长期最多保留 5 个活动工作树；合并后立即清理，旧代码不优先于 origin/main。有未提交修改先做完整离线备份和哈希验证，不得强制删除用户数据。
+
+**目录精简与反反弹约定（2026-12-04）。** 为防止仓库再次膨胀，所有 AI 助手与开发者必须遵守：
+1. **禁止提交一次性探测脚本与临时报告**：调试用的 `*-probe.*`、一次性 `test-*.ps1`、`verify-*.ps1` 以及阶段性 QA/审计/总结报告不得提交到根目录、`scripts/` 或 `docs/`；只有长期接入 `.github/workflows/` 的脚本与核心规范文档才能入库。
+2. **`src/` 与 `tests/` 严格分层**：`src/` 仅保留正式产品与共享库工程（`OpenQuickHost`、`Yanzi.Core`、`Yanzi.Shared`、`Yanzi.UI.Wpf`、`Yanzi.Capture`）；新增测试或验证工程一律放入 `tests/`，且禁止将编译产物（`bin/`、`obj/`）或大型测试媒体入库。
+3. **基础设施优先复用**：本地路径统一走 `AppPaths` / `HostAssets`，JSON 状态与配置的原子读写统一走 `JsonFileStore` + `JsonDefaults`，避免重复拼路径或裸写文件引发并发占用冲突。
