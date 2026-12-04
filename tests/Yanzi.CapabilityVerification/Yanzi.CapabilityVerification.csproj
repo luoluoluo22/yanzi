@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Yanzi.Capture\ExtensionRuntimeContext.cs" Link="LegacyRuntimeContext.cs" />
+    <Compile Include="..\..\src\Yanzi.Capture\ExtensionRuntimeContext.cs" Link="LegacyRuntimeContext.cs" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <ProjectReference Include="..\..\src\OpenQuickHost\OpenQuickHost.csproj" />
