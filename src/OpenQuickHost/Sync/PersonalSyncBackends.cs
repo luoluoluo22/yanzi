@@ -1635,8 +1635,7 @@ internal sealed class S3PersonalSyncBackend : PersonalSyncBackendBase
             }
         }
 
-        var client = new HttpClient();
-        return await client.SendAsync(request, cancellationToken);
+        return await YanziHttpClientProvider.Shared.SendAsync(request, cancellationToken);
     }
 
     private string ResolveEndpoint()
