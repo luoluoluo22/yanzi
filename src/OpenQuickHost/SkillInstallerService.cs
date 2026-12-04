@@ -53,7 +53,7 @@ public static class SkillInstallerService
             foreach (var sourceSkillDirectory in skillDirectories)
             {
                 var skillName = GetSafeSkillDirectoryName(sourceSkillDirectory);
-                CopyDirectory(sourceSkillDirectory, Path.Combine(stagingRoot, skillName));
+                SafeFile.CopyDirectory(sourceSkillDirectory, Path.Combine(stagingRoot, skillName));
             }
 
             var stagedDirectories = skillDirectories
@@ -158,14 +158,14 @@ public static class SkillInstallerService
         }
         finally
         {
-            TryDeleteDirectory(stagingRoot);
+            SafeFile.TryDeleteDirectory(stagingRoot);
 
             // Keep a non-empty backup folder if rollback itself failed, so the previous Skills remain recoverable.
             if (committed ||
                 !Directory.Exists(backupRoot) ||
                 !Directory.EnumerateFileSystemEntries(backupRoot).Any())
             {
-                TryDeleteDirectory(backupRoot);
+                SafeFile.TryDeleteDirectory(backupRoot);
             }
         }
     }
@@ -374,39 +374,7 @@ public static class SkillInstallerService
         return value.Trim();
     }
 
-    private static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
 
-        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, directory);
-            Directory.CreateDirectory(Path.Combine(destination, relative));
-        }
-
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, file);
-            var targetFile = Path.Combine(destination, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(targetFile)!);
-            File.Copy(file, targetFile, overwrite: true);
-        }
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
-        }
-        catch
-        {
-            // A cleanup failure must not hide the original export or rollback result.
-        }
-    }
 }
 
 public sealed record SkillExportResult(

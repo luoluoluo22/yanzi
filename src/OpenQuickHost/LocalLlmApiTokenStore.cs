@@ -25,8 +25,7 @@ internal static class LocalLlmApiTokenStore
                 // Fail closed for corrupt/unreadable vaults; never silently overwrite
                 // a credential that other locally installed clients might be using.
                 var protectedBytes = File.ReadAllBytes(SecretPath);
-                var bytes = ProtectedData.Unprotect(protectedBytes, null,
-                    DataProtectionScope.CurrentUser);
+                var bytes = DpapiSecretStore.UnprotectBytes(protectedBytes);
                 var saved = Encoding.UTF8.GetString(bytes);
                 if (saved.Length != 64 || !saved.All(Uri.IsHexDigit))
                     throw new CryptographicException("LLM API token vault is invalid.");
@@ -34,20 +33,7 @@ internal static class LocalLlmApiTokenStore
             }
 
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-            var cipher = ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null,
-                DataProtectionScope.CurrentUser);
-            var dir = Path.GetDirectoryName(SecretPath)!;
-            Directory.CreateDirectory(dir);
-            var temp = SecretPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllBytes(temp, cipher);
-                File.Move(temp, SecretPath);
-            }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            DpapiSecretStore.SaveProtectedBytesAtomic(SecretPath, Encoding.UTF8.GetBytes(token));
             return token;
         }
     }

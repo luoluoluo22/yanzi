@@ -2068,7 +2068,7 @@ public sealed partial class PersonalSyncService
             var node = System.Text.Json.Nodes.JsonNode.Parse(raw) as System.Text.Json.Nodes.JsonObject;
             if (node == null || !node.ContainsKey("version")) return false;
             node["version"] = bumped;
-            File.WriteAllText(manifestPath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            File.WriteAllText(manifestPath, node.ToJsonString(JsonDefaults.Indented), new UTF8Encoding(false));
             nextVersion = bumped;
             return true;
         }

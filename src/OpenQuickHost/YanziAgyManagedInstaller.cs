@@ -91,7 +91,7 @@ internal static class YanziAgyManagedInstaller
             manifestResponse.EnsureSuccessStatusCode();
             var manifest = JsonSerializer.Deserialize<ReleaseManifest>(
                 await manifestResponse.Content.ReadAsStringAsync(cancellation),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                JsonDefaults.CaseInsensitive)
                 ?? throw new IOException("AGY manifest missing.");
             if (!Uri.TryCreate(manifest.Url, UriKind.Absolute, out var source) ||
                 source.Scheme != Uri.UriSchemeHttps ||

@@ -39,7 +39,7 @@ public static class YanziBoardCapabilityProvider
         return Directory.EnumerateFiles(Boards,"*.yzboard").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()??throw new FileNotFoundException("尚没有灵感白板。");
     }
     private static JsonObject Load(string path)=>JsonNode.Parse(File.ReadAllText(path))?.AsObject()??new JsonObject();
-    private static void Save(string path,JsonObject data){data["UpdatedAt"]=DateTimeOffset.Now;var tmp=path+".tmp";File.WriteAllText(tmp,data.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));File.Move(tmp,path,true);}
+    private static void Save(string path,JsonObject data){data["UpdatedAt"]=DateTimeOffset.Now;JsonFileStore.SaveRawAtomic(path,data.ToJsonString(JsonDefaults.Indented));}
 
     private static Task<object?> CreateAsync(object? payload)
     {

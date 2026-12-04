@@ -3121,7 +3121,7 @@ public partial class AddJsonExtensionWindow : Window
             }
             finally
             {
-                TryDeleteDirectory(tempDirectory);
+                SafeFile.TryDeleteDirectory(tempDirectory);
             }
         }
 
@@ -3230,7 +3230,7 @@ public partial class AddJsonExtensionWindow : Window
             {
                 if (!retainTempDirectory)
                 {
-                    TryDeleteDirectory(tempDirectory);
+                    SafeFile.TryDeleteDirectory(tempDirectory);
                 }
             }
         }
@@ -3276,7 +3276,7 @@ public partial class AddJsonExtensionWindow : Window
             }
             finally
             {
-                TryDeleteDirectory(tempDirectory);
+                SafeFile.TryDeleteDirectory(tempDirectory);
             }
         }
 
@@ -4990,20 +4990,6 @@ Write-Output "说明：这是模板输出，后续可以替换为真实翻译 AP
         ClipboardService.SetText(text);
     }
 
-    private static void TryDeleteDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
-        }
-        catch
-        {
-            // Ignore temp cleanup failures.
-        }
-    }
 
     private static SolidColorBrush CreateBrush(string colorHex)
     {

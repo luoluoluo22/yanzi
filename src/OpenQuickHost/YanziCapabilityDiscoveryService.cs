@@ -14,7 +14,7 @@ public static class YanziCapabilityDiscoveryService
         if (!File.Exists(manifestPath)) return;
 
         using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
-        var manifest = JsonSerializer.Deserialize<YanziCapabilityManifest>(doc.RootElement.GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var manifest = JsonSerializer.Deserialize<YanziCapabilityManifest>(doc.RootElement.GetRawText(), JsonDefaults.Web);
         if (manifest == null) return;
         foreach (var item in manifest.Provides)
         {

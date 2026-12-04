@@ -17,7 +17,7 @@ public static class AppPaths
     public static string SyncStateDirectory(string? root = null) =>
         Path.Combine(string.IsNullOrWhiteSpace(root) ? DataRoot : root, "SyncState");
     public static string CloudObjectSyncStateFile(string root, string userId) =>
-        Path.Combine(SyncStateDirectory(root), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(userId))).ToLowerInvariant() + ".json");
+        Path.Combine(SyncStateDirectory(root), CryptoHash.Sha256Hex(userId) + ".json");
     public static string LegacyCloudObjectSyncStateFile(string root) =>
         Path.Combine(string.IsNullOrWhiteSpace(root) ? DataRoot : root, "cloud-object-sync-state.json");
 }

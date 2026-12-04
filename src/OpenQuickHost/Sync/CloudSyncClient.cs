@@ -493,7 +493,7 @@ public sealed partial class CloudSyncClient
                     exportedAtUtc = DateTimeOffset.UtcNow,
                     note = "仅包含云同步对象；附件文件与第三方网盘数据不在此备份中。",
                     objects = allObjects
-                }, new JsonSerializerOptions { WriteIndented = true });
+                }, JsonDefaults.Indented);
             }
             if (next <= cursor) throw new InvalidOperationException("云端导出游标未前进，已中止以防数据重复。");
             cursor = next;

@@ -90,7 +90,7 @@ public partial class MainWindow
         {
             name = cap.Name,
             payload = ExampleCapabilityValue(cap.InputSchema)
-        }, new JsonSerializerOptions { WriteIndented = true });
+        }, JsonDefaults.Indented);
         // Single-quoted PowerShell literals preserve JSON quotes and Unicode. Escape apostrophes.
         var escapedBody = example.Replace("'", "''", StringComparison.Ordinal);
         var sb = new StringBuilder();

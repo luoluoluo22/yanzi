@@ -57,7 +57,7 @@ public sealed partial class LocalAgentApiServer
                     manifestBytes.Write(buffer, 0, count);
                 }
                 LanTransferManifest? proposed;
-                try { proposed = JsonSerializer.Deserialize<LanTransferManifest>(manifestBytes.ToArray(), new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
+                try { proposed = JsonSerializer.Deserialize<LanTransferManifest>(manifestBytes.ToArray(), JsonDefaults.Web); }
                 catch (JsonException) { await WriteJsonAsync(response, 400, new {error = "invalid_transfer_manifest"}); return true; }
                 bool ValidHash(string value) => System.Text.RegularExpressions.Regex.IsMatch(value ?? "", "^[a-f0-9]{64}$");
                 if (proposed == null || proposed.Id != parts[0] || proposed.Size is < 1 or > 31457280 || proposed.State != "active" || proposed.Result != null ||

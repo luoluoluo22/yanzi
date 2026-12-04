@@ -188,13 +188,13 @@ public static class YanziTemporaryTransferCapabilityProvider
         IReadOnlyList<TransferReceipt> receipts;
         if (input.TryGetProperty("receipts", out var array) && array.ValueKind == JsonValueKind.Array)
         {
-            receipts = array.Deserialize<TransferReceipt[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            receipts = array.Deserialize<TransferReceipt[]>(JsonDefaults.Web)
                 ?? throw new InvalidDataException("invalid_receipts");
         }
         else
         {
             var one = input.GetProperty("receipt").Deserialize<TransferReceipt>(
-                new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                JsonDefaults.Web)
                 ?? throw new InvalidDataException("invalid_receipt");
             receipts = [one];
         }

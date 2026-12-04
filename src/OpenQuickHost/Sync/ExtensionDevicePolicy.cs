@@ -47,7 +47,7 @@ public static class ExtensionDevicePolicy
             foreach (var property in json.RootElement.EnumerateObject())
                 if (string.Equals(property.Name, "devicePolicy", StringComparison.OrdinalIgnoreCase))
                     return property.Value.Deserialize<LocalExtensionDevicePolicy>(
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                        JsonDefaults.CaseInsensitive)
                         ?? new LocalExtensionDevicePolicy { Mode = "invalid", PackageSync = "none", DataSync = "device" };
         }
         catch (JsonException)

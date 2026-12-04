@@ -3241,7 +3241,7 @@ public partial class MainWindow
                         // Read receipts are grow-only max-version maps, not user conflicts.
                         // Merge concurrent writes and retry with the new remote revision.
                         var remoteReceipt = latestRemote.Payload.Deserialize<ExtensionSeenPayload>(
-                            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                            JsonDefaults.Web);
                         var current = AppSettingsStore.Load();
                         current.SeenExtensionVersions = ExtensionSeenVersions.Merge(
                             current.SeenExtensionVersions, remoteReceipt?.SeenExtensionVersions);

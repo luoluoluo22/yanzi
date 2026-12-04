@@ -336,7 +336,7 @@ public static class YanziOcrCapabilityProvider
                     new { id = OrientationPackage.Id, version = OrientationPackage.Version, sha256 = OrientationPackage.DllSha256 },
                     new { id = ChinesePackage.Id, version = ChinesePackage.Version, sha256 = ChinesePackage.DllSha256 }
                 }
-            }, new JsonSerializerOptions { WriteIndented = true });
+            }, JsonDefaults.Indented);
 
             await File.WriteAllTextAsync(ReadyMarkerPath, marker);
             _modelsVerifiedThisProcess = true;

@@ -34,7 +34,7 @@ internal static class SyncPackageSafety
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
                 !document.RootElement.EnumerateObject().Any(p => p.Name.Equals("items", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Array))
                 throw new InvalidDataException("远端同步索引缺少 items 数组。");
-            var index = JsonSerializer.Deserialize<WebDavSyncIndex>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            var index = JsonSerializer.Deserialize<WebDavSyncIndex>(bytes, JsonDefaults.CaseInsensitive)!;
             if (index.SchemaVersion is < 1 or > 2 || index.Items == null)
                 throw new InvalidDataException("远端同步索引版本不受支持。");
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

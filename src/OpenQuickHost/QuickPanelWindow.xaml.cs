@@ -4186,7 +4186,7 @@ public partial class QuickPanelWindow : Window, INotifyPropertyChanged
             var catalogRoot = LocalExtensionCatalog.CatalogRootPath;
             var newDir = Path.Combine(catalogRoot, newId);
 
-            await Task.Run(() => CopyDirectory(parentCommand.ExtensionDirectoryPath, newDir));
+            await Task.Run(() => SafeFile.CopyDirectory(parentCommand.ExtensionDirectoryPath, newDir));
 
             var manifestPath = Path.Combine(newDir, "manifest.json");
             if (!File.Exists(manifestPath))
@@ -4252,20 +4252,6 @@ public partial class QuickPanelWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private static void CopyDirectory(string sourceDir, string destinationDir)
-    {
-        Directory.CreateDirectory(destinationDir);
-        foreach (var file in Directory.GetFiles(sourceDir))
-        {
-            var destFile = Path.Combine(destinationDir, Path.GetFileName(file));
-            File.Copy(file, destFile, true);
-        }
-        foreach (var subDir in Directory.GetDirectories(sourceDir))
-        {
-            var destSubDir = Path.Combine(destinationDir, Path.GetFileName(subDir));
-            CopyDirectory(subDir, destSubDir);
-        }
-    }
 
     private async void EditExtension_Click(object sender, RoutedEventArgs e)
     {

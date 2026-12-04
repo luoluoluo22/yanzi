@@ -64,7 +64,7 @@ internal static class YanziEasyTierSessionManager
         var path = HostAssets.ResolveDataDirectoryPath("temporary-transfer/easytier.json");
         if (!File.Exists(path)) throw new InvalidOperationException("p2p_session_config_missing");
         var o = JsonSerializer.Deserialize<Options>(File.ReadAllText(path),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            JsonDefaults.Web)
             ?? throw new InvalidDataException("p2p_session_config_invalid");
         if (o.RpcPort != profile.P2pRpcPort || o.SocksPort != profile.P2pSocksPort ||
             !File.Exists(o.CorePath) || !File.Exists(o.NetworkSecretFile) ||

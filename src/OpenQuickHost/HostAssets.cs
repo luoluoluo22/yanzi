@@ -475,7 +475,7 @@ public static class HostAssets
 
         try
         {
-            CopyDirectory(legacyPath, targetPath);
+            SafeFile.CopyDirectory(legacyPath, targetPath);
         }
         catch
         {

@@ -210,7 +210,7 @@ public partial class MainWindow
             var file = HostAssets.ResolveDataFilePath("ai-chat-schedules.json");
             var temp = file + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(_aiSchedules,
-                new JsonSerializerOptions { WriteIndented = true }));
+                JsonDefaults.Indented));
             File.Move(temp, file, true);
         }
         catch (Exception ex)

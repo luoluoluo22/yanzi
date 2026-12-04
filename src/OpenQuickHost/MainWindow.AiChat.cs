@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
@@ -2655,7 +2655,7 @@ public partial class MainWindow
                 })
             };
 
-            var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(data, JsonDefaults.Indented);
             var path = HostAssets.ResolveDataFilePath("ai-chat-topics.json");
             File.WriteAllText(path, json);
         }

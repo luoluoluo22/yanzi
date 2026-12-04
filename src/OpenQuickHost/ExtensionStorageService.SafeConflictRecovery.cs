@@ -119,7 +119,7 @@ public static partial class ExtensionStorageService
             "-" + item.Id + "-" + Guid.NewGuid().ToString("N") + ".json";
         await File.WriteAllTextAsync(
             Path.Combine(directory, filename),
-            JsonSerializer.Serialize(item, new JsonSerializerOptions { WriteIndented = true }),
+            JsonSerializer.Serialize(item, JsonDefaults.Indented),
             cancellationToken);
     }
 

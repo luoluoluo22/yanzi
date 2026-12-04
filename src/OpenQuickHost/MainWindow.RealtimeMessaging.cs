@@ -84,7 +84,7 @@ public partial class MainWindow
                 var type = root.GetProperty("type").GetString();
                 if (type == "message")
                 {
-                    var message = JsonSerializer.Deserialize<DeviceMessageRecord>(root.GetProperty("message").GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+                    var message = JsonSerializer.Deserialize<DeviceMessageRecord>(root.GetProperty("message").GetRawText(), JsonDefaults.CaseInsensitive)!;
                     Interlocked.Exchange(ref processingMessage, 1);
                     try
                     {

@@ -447,7 +447,7 @@ public partial class MainWindow
             var result = await YanziCapabilityInvocationService.InvokeAsync(name,
                 message.Payload.TryGetValue("payload", out var input) ? input.Clone() : null,
                 new YanziCapabilityCaller("device:" + message.SourceDeviceId, definition.Permissions));
-            return (true, result.Success, JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            return (true, result.Success, JsonSerializer.Serialize(result, JsonDefaults.Web));
         }
         if (string.Equals(message.Kind, "run-extension", StringComparison.OrdinalIgnoreCase))
         {

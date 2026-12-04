@@ -171,7 +171,7 @@ public partial class MainWindow
 
     private static string SchemaText(JsonElement element) =>
         element.ValueKind == JsonValueKind.Undefined ? "(未声明)" :
-        JsonSerializer.Serialize(element, new JsonSerializerOptions { WriteIndented = true });
+        JsonSerializer.Serialize(element, JsonDefaults.Indented);
 
     private static string? FindSourceRoot()
     {

@@ -27,7 +27,7 @@ public static class YanziCalendarCapabilityProvider
     private static void Save(JsonArray items)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DataPath)!);
-        var tmp=DataPath+".tmp";File.WriteAllText(tmp,items.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));File.Move(tmp,DataPath,true);
+        JsonFileStore.SaveRawAtomic(DataPath,items.ToJsonString(JsonDefaults.Indented));
     }
     private static DateTime Date(string? text,DateTime fallback)
     {
