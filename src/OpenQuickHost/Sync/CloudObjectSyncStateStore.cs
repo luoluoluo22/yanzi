@@ -11,8 +11,7 @@ internal static class CloudObjectSyncStateStore
     public static CloudObjectSyncState Load(string? userId) => LoadAt(HostAssets.DataRootPath, userId);
     public static void Save(CloudObjectSyncState state) => SaveAt(HostAssets.DataRootPath, state);
 
-    internal static string AccountPath(string root, string userId) => Path.Combine(root, "SyncState",
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(userId))).ToLowerInvariant() + ".json");
+    internal static string AccountPath(string root, string userId) => AppPaths.CloudObjectSyncStateFile(root, userId);
 
     internal static CloudObjectSyncState LoadAt(string root, string? userId)
     {
@@ -25,7 +24,7 @@ internal static class CloudObjectSyncStateStore
                 CloudObjectSyncState state;
                 if (!File.Exists(path))
                 {
-                    var legacyPath = Path.Combine(root, "cloud-object-sync-state.json");
+                    var legacyPath = AppPaths.LegacyCloudObjectSyncStateFile(root);
                     if (!File.Exists(legacyPath)) return NewState(userId);
                     state = Read(legacyPath);
                     if (!string.Equals(state.UserId, userId, StringComparison.Ordinal)) return NewState(userId);
@@ -104,28 +103,9 @@ internal static class CloudObjectSyncStateStore
         lock (IoLock)
         {
             var path = AccountPath(root, state.UserId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllText(tempPath, JsonSerializer.Serialize(state, JsonOptions));
-                if (File.Exists(path))
-                {
-                    if (state.RecoveredFromBackup)
-                    {
-                        // Preserve the verified healthy backup when recovering from corrupt primary state.
-                        var corruptPath = path + ".corrupt-" + Guid.NewGuid().ToString("N");
-                        File.Replace(tempPath, path, corruptPath);
-                    }
-                    else
-                    {
-                        File.Replace(tempPath, path, path + ".bak");
-                    }
-                }
-                else File.Move(tempPath, path);
-                state.RecoveredFromBackup = false;
-            }
-            finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+            var backupPath = state.RecoveredFromBackup ? path + ".corrupt-" + Guid.NewGuid().ToString("N") : path + ".bak";
+            JsonFileStore.SaveAtomic(path, state, JsonOptions, backupPath);
+            state.RecoveredFromBackup = false;
         }
     }
 

@@ -11,7 +11,7 @@ public static class AppSettingsStore
     public const string DefaultAiSystemPrompt = "";
 
     public static string SettingsPath =>
-        HostAssets.ResolveDataFilePath("appsettings.local.json");
+        AppPaths.SettingsFile;
 
     // 设置文件的所有读写串行化：调用方横跨 UI 线程、云同步后台与本地 HTTP API 线程，
     // 并发 WriteAllText 会互相抛 IOException 导致保存静默丢失。
@@ -88,7 +88,7 @@ public static class AppSettingsStore
                         // account fields (including unknown fields) exactly as JSON values.
                         var snapshot = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
                         snapshot["aiSystemPrompt"] = "";
-                        SafeFile.AtomicWriteText(SettingsPath, snapshot.ToJsonString(JsonOptions));
+                        JsonFileStore.SaveRawAtomic(SettingsPath, snapshot.ToJsonString(JsonOptions));
                         System.Threading.Interlocked.Increment(ref _writeVersion);
                     }
                 }

@@ -6,7 +6,7 @@ namespace OpenQuickHost.Sync;
 internal static class ExtensionDataSyncStateStore
 {
     private static readonly object Gate = new();
-    private static string StatePath => HostAssets.ResolveDataFilePath("extension-data-sync-state.json");
+    private static string StatePath => AppPaths.ExtensionDataSyncStateFile;
 
     public static ExtensionDataSyncState? Get(string extensionId, string key)
     {
@@ -137,26 +137,11 @@ internal static class ExtensionDataSyncStateStore
         }
     }
 
-    private static IReadOnlyList<ExtensionDataSyncState> LoadCore()
-    {
-        try
-        {
-            if (!File.Exists(StatePath)) return [];
-            return JsonSerializer.Deserialize<List<ExtensionDataSyncState>>(File.ReadAllText(StatePath), JsonOptions) ?? [];
-        }
-        catch
-        {
-            return [];
-        }
-    }
+    private static IReadOnlyList<ExtensionDataSyncState> LoadCore() =>
+        JsonFileStore.LoadOrDefault<List<ExtensionDataSyncState>>(StatePath, static () => [], JsonDefaults.CamelCaseIndented);
 
-    private static void SaveCore(List<ExtensionDataSyncState> values)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
-        var tempPath = StatePath + ".tmp";
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(values, JsonOptions));
-        File.Move(tempPath, StatePath, overwrite: true);
-    }
+    private static void SaveCore(List<ExtensionDataSyncState> values) =>
+        JsonFileStore.SaveAtomic(StatePath, values, JsonDefaults.CamelCaseIndented);
 
     private static string BuildId(string extensionId, string key) =>
         ExtensionDataObjectStore.ComputeContentHash(
