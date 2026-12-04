@@ -1,4 +1,4 @@
-﻿using OpenQuickHost.Sync;
+using OpenQuickHost.Sync;
 
 namespace OpenQuickHost;
 
@@ -27,7 +27,7 @@ public partial class MainWindow
                 .Where(_ => state.Objects.Keys.Any(id => !YanmObjectStore.IsObjectId(id)) || !CloudQuickPanelConfigSnapshot.IsInitialDefaultSnapshot(snapshot))
                 .Concat(YanmObjectStore.PrepareWrites(settings.Yanm ?? new YanmSettings(), DateTime.UtcNow,
                     state.Objects.Keys, state.KnownLocalDynamicObjectIds)
-                    .Where(_ => state.Objects.Keys.Any(YanmObjectStore.IsObjectId) || HasYanmLayoutUserContent(settings.Yanm) || settings.Yanm?.ComponentState?.Count > 0))
+                    .Where(_ => state.Objects.Keys.Any(YanmObjectStore.IsObjectId) || CloudSyncPolicyAndDiffHelpers.HasYanmLayoutUserContent(settings.Yanm) || settings.Yanm?.ComponentState?.Count > 0))
                 .ToDictionary(w => w.ObjectId, StringComparer.OrdinalIgnoreCase);
             var previouslyKnown = state.LocalBaselines.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
