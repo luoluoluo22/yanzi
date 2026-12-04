@@ -1,19 +1,19 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
+using OpenQuickHost.Sync;
 
 namespace OpenQuickHost;
 
-/// <summary>
-/// 统一的 HttpClient 出口：通过 SocketsHttpHandler 连接池复用连接并定期刷新 DNS，
-/// 避免各处频繁 new HttpClient() 导致 Socket 耗尽。
-/// </summary>
 public static class YanziHttpClientProvider
 {
     private static readonly SocketsHttpHandler SharedHandler = new()
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        UseProxy = true,
+        Proxy = ResolveDefaultProxy()
     };
 
     public static HttpClient Shared { get; } = new(SharedHandler, disposeHandler: false)
@@ -21,16 +21,32 @@ public static class YanziHttpClientProvider
         Timeout = TimeSpan.FromSeconds(60)
     };
 
+    public static IWebProxy? ResolveDefaultProxy()
+    {
+        using var sys = YanziProxyFileDownloader.CreateSystemProxyHandler();
+        return sys.Proxy ?? WebRequest.DefaultWebProxy;
+    }
+
+    public static Uri? TryDetectLocalClashProxy()
+    {
+        try
+        {
+            using var tcp = new TcpClient();
+            if (tcp.ConnectAsync(IPAddress.Loopback, 7890).Wait(120) && tcp.Connected)
+                return new Uri("http://127.0.0.1:7890");
+        }
+        catch { }
+        return null;
+    }
+
     public static HttpRequestMessage CreateGitHubRequest(HttpMethod method, string url, string? bearerToken = null)
     {
-        var request = new HttpRequestMessage(method, url);
+        var req = new HttpRequestMessage(method, url);
         if (!string.IsNullOrWhiteSpace(bearerToken))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-        }
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Yanzi", "0.1"));
-        return request;
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        req.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        req.Headers.UserAgent.Add(new ProductInfoHeaderValue("Yanzi", "0.1"));
+        return req;
     }
 }
