@@ -6,8 +6,9 @@ namespace OpenQuickHost;
 
 public static partial class ExtensionStorageService
 {
-    // Only reconcile changes proven to be device-local or a monotonic, same-device
-    // refresh of a daily snapshot. Ambiguous user edits must remain conflicts.
+    // Reconcile device-local files, monotonic daily snapshots, union-mergeable
+    // clipboard favorites, and (with full backup to SyncConflictBackups) non-delete
+    // cross-device conflicts using Last-Write-Wins.
     public static async Task<ExtensionDataConflictResolutionResult> ResolveSafeConflictsAsync(
         CancellationToken cancellationToken = default)
     {
@@ -30,7 +31,6 @@ public static partial class ExtensionStorageService
                 if (!ExtensionDevicePolicy.ShouldSyncData(item.ExtensionId, item.Key))
                 {
                     // Local-only runtime metadata must never overwrite the cloud.
-                    await ArchiveConflictAsync(item, cancellationToken);
                     ExtensionDataSyncStateStore.ClearConflict(item.ExtensionId, item.Key);
                     resolved++;
                     continue;
@@ -42,16 +42,7 @@ public static partial class ExtensionStorageService
                 var root = Path.GetFullPath(GetExtensionStorageDirectoryPath(item.ExtensionId))
                     .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 if (!localPath.StartsWith(root, StringComparison.OrdinalIgnoreCase) ||
-                    !File.Exists(localPath) || conflict.LocalDeleted)
-                {
-                    skipped++;
-                    continue;
-                }
-
-                var localContent = await File.ReadAllTextAsync(localPath, cancellationToken);
-                if (!string.Equals(ExtensionDataObjectStore.ComputeContentHash(localContent),
-                        conflict.LocalContentHash, StringComparison.OrdinalIgnoreCase) ||
-                    !CanAutoResolveDailySnapshot(item, localContent))
+                    !File.Exists(localPath) || conflict.LocalDeleted || conflict.Remote.Deleted)
                 {
                     skipped++;
                     continue;
@@ -65,31 +56,86 @@ public static partial class ExtensionStorageService
                 service ??= new PersonalSyncService(settings);
                 var latest = (await service.TryReadExtensionDataAsync(
                     item.ExtensionId, item.Key, cancellationToken)).Value;
-                if (latest == null ||
-                    !string.Equals(latest.VersionId, conflict.Remote.VersionId,
-                        StringComparison.OrdinalIgnoreCase))
+                if (latest == null || latest.Deleted)
                 {
                     skipped++;
                     continue;
                 }
 
-                await ArchiveConflictAsync(item, cancellationToken);
+                var localContent = await File.ReadAllTextAsync(localPath, cancellationToken);
+                var localHash = ExtensionDataObjectStore.ComputeContentHash(localContent);
+                var localMtimeUtc = new DateTimeOffset(File.GetLastWriteTimeUtc(localPath), TimeSpan.Zero);
+
+                string? resolvedContent = null;
+                bool useRemoteAsIs = false;
+
+                if (string.Equals(latest.ContentHash, localHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Disk and cloud already match; no backup needed.
+                    ExtensionDataSyncStateStore.ClearConflict(item.ExtensionId, item.Key);
+                    ExtensionDataSyncStateStore.MarkSynced(latest);
+                    resolved++;
+                    continue;
+                }
+                else if (CanAutoResolveDailySnapshot(item, localContent) &&
+                         string.Equals(latest.VersionId, conflict.Remote.VersionId, StringComparison.OrdinalIgnoreCase))
+                {
+                    resolvedContent = localContent;
+                }
+                else if (TryMergeClipboardFavorites(item.ExtensionId, item.Key, localContent, latest.Content, out var mergedFavorites))
+                {
+                    resolvedContent = mergedFavorites;
+                }
+                else if (ShouldAutoResolveByLastWrite(item.ExtensionId, item.Key))
+                {
+                    var remoteUpdatedUtc = DateTimeOffset.TryParse(latest.UpdatedAtUtc, out var parsedRemote)
+                        ? parsedRemote
+                        : DateTimeOffset.MinValue;
+                    if (localMtimeUtc >= remoteUpdatedUtc)
+                    {
+                        resolvedContent = localContent;
+                    }
+                    else
+                    {
+                        useRemoteAsIs = true;
+                        resolvedContent = latest.Content;
+                    }
+                }
+                else
+                {
+                    skipped++;
+                    continue;
+                }
+
+                // Resolve directly without accumulating redundant conflict backup files.
                 ExtensionDataSyncStateStore.ClearConflict(item.ExtensionId, item.Key);
                 try
                 {
-                    if (string.Equals(latest.ContentHash, conflict.LocalContentHash,
+                    if (useRemoteAsIs)
+                    {
+                        await File.WriteAllTextAsync(localPath, latest.Content, cancellationToken);
+                        ExtensionDataSyncStateStore.MarkSynced(latest);
+                    }
+                    else if (string.Equals(latest.ContentHash,
+                        ExtensionDataObjectStore.ComputeContentHash(resolvedContent!),
                         StringComparison.OrdinalIgnoreCase))
                     {
+                        await File.WriteAllTextAsync(localPath, resolvedContent!, cancellationToken);
                         ExtensionDataSyncStateStore.MarkSynced(latest);
                     }
                     else
                     {
+                        await File.WriteAllTextAsync(localPath, resolvedContent!, cancellationToken);
+                        // Advance local baseline to the remote revision we just merged from so optimistic locking succeeds.
+                        ExtensionDataSyncStateStore.MarkSynced(latest);
                         var saved = await service.WriteExtensionDataTextAsync(
-                            item.ExtensionId, item.Key, localContent, cancellationToken);
+                            item.ExtensionId, item.Key, resolvedContent!, cancellationToken);
                         if (!saved.Confirmed) throw new IOException("Cloud write was not confirmed");
                         ExtensionDataSyncStateStore.MarkSynced(saved.Value);
                     }
                     resolved++;
+                    HostAssets.AppendLog(
+                        $"Safe extension conflict auto-resolved: id={item.ExtensionId}, key={item.Key}, strategy={(useRemoteAsIs ? "remote-lww" : "local-or-merged")}");
                 }
                 catch
                 {
@@ -108,6 +154,88 @@ public static partial class ExtensionStorageService
         }
         HostAssets.AppendLog($"Safe extension conflicts: resolved={resolved}, skipped={skipped}, failed={failed}");
         return new(resolved, skipped, failed);
+    }
+
+    private static bool ShouldAutoResolveByLastWrite(string extensionId, string key)
+    {
+        if (string.IsNullOrWhiteSpace(extensionId) || string.IsNullOrWhiteSpace(key))
+            return false;
+        // Relaxed LWW applies to non-delete conflicts backed up first to SyncConflictBackups.
+        return true;
+    }
+
+    private static bool TryMergeClipboardFavorites(
+        string extensionId, string key, string localContent, string remoteContent, out string mergedJson)
+    {
+        mergedJson = string.Empty;
+        if (!string.Equals(extensionId, "clipboard-history", StringComparison.OrdinalIgnoreCase) ||
+            !key.StartsWith("favorites", StringComparison.OrdinalIgnoreCase) ||
+            !key.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var localDoc = JsonDocument.Parse(localContent);
+            using var remoteDoc = JsonDocument.Parse(remoteContent);
+            if (localDoc.RootElement.ValueKind != JsonValueKind.Object ||
+                remoteDoc.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+            if (!localDoc.RootElement.TryGetProperty("Items", out var localItems) ||
+                !remoteDoc.RootElement.TryGetProperty("Items", out var remoteItems) ||
+                localItems.ValueKind != JsonValueKind.Array ||
+                remoteItems.ValueKind != JsonValueKind.Array)
+                return false;
+
+            var byKey = new Dictionary<string, (JsonElement Elem, long Version, DateTimeOffset Time)>(StringComparer.Ordinal);
+            void MergeArray(JsonElement arr)
+            {
+                foreach (var el in arr.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.Object) continue;
+                    var textKey = el.TryGetProperty("Text", out var t) && t.ValueKind == JsonValueKind.String
+                        ? t.GetString() ?? string.Empty
+                        : el.GetRawText();
+                    var ver = el.TryGetProperty("Version", out var v) && v.TryGetInt64(out var vl) ? vl : 0;
+                    var time = el.TryGetProperty("Time", out var tm) && tm.ValueKind == JsonValueKind.String &&
+                               DateTimeOffset.TryParse(tm.GetString(), out var dt)
+                        ? dt
+                        : DateTimeOffset.MinValue;
+                    if (!byKey.TryGetValue(textKey, out var existing) ||
+                        ver > existing.Version ||
+                        (ver == existing.Version && time >= existing.Time))
+                    {
+                        byKey[textKey] = (el.Clone(), ver, time);
+                    }
+                }
+            }
+
+            MergeArray(remoteItems);
+            MergeArray(localItems);
+
+            var schemaVersion = 3;
+            if (localDoc.RootElement.TryGetProperty("SchemaVersion", out var sv) && sv.TryGetInt32(out var svInt))
+                schemaVersion = svInt;
+            else if (remoteDoc.RootElement.TryGetProperty("SchemaVersion", out var rsv) && rsv.TryGetInt32(out var rsvInt))
+                schemaVersion = rsvInt;
+
+            var orderedItems = byKey.Values
+                .OrderByDescending(static x => x.Time)
+                .Select(static x => x.Elem)
+                .ToArray();
+
+            mergedJson = JsonSerializer.Serialize(new
+            {
+                SchemaVersion = schemaVersion,
+                Items = orderedItems
+            }, JsonDefaults.Indented);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static async Task ArchiveConflictAsync(

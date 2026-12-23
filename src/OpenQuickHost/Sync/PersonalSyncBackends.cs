@@ -1119,6 +1119,94 @@ internal sealed class GiteePersonalSyncBackend : PersonalSyncBackendBase
         CloudSyncDiagnostics.Log("GiteeBackend", "Create repository completed", ("repo", repoName));
     }
 
+    internal string GetCacheScopeKey() =>
+        $"{GetConfiguredOwnerDisplay()}/{_config.Repo}@{ResolveBranch()}|{_config.PathPrefix.Trim().Trim('/')}";
+
+    internal async Task<GiteeBranchHead?> TryGetBranchHeadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var owner = await ResolveOwnerAsync(cancellationToken);
+            var branch = ResolveBranch();
+            var uri = $"https://gitee.com/api/v5/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(_config.Repo)}/branches/{Uri.EscapeDataString(branch)}?access_token={Uri.EscapeDataString(_secrets.GiteeToken.Trim())}";
+            using var response = await ReadGiteeWithRetryAsync(uri, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                CloudSyncDiagnostics.Log("GiteeBackend", "Branch head fetch failed", ("statusCode", (int)response.StatusCode));
+                return null;
+            }
+            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(raw);
+            var commitObj = doc.RootElement.GetProperty("commit");
+            var commitSha = commitObj.GetProperty("sha").GetString();
+            var treeSha = commitObj.GetProperty("commit").GetProperty("tree").GetProperty("sha").GetString();
+            if (string.IsNullOrWhiteSpace(commitSha) || string.IsNullOrWhiteSpace(treeSha))
+                return null;
+            return new GiteeBranchHead(commitSha, treeSha);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            CloudSyncDiagnostics.Log("GiteeBackend", "Branch head fetch error", ("error", ex.Message));
+            return null;
+        }
+    }
+
+    internal async Task<GiteeTreeFetchResult?> TryGetRecursiveTreeAsync(string treeSha, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var owner = await ResolveOwnerAsync(cancellationToken);
+            var uri = $"https://gitee.com/api/v5/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(_config.Repo)}/git/trees/{Uri.EscapeDataString(treeSha)}?access_token={Uri.EscapeDataString(_secrets.GiteeToken.Trim())}&recursive=1";
+            using var response = await ReadGiteeWithRetryAsync(uri, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                CloudSyncDiagnostics.Log("GiteeBackend", "Git tree fetch failed", ("statusCode", (int)response.StatusCode));
+                return null;
+            }
+            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(raw);
+            var truncated = doc.RootElement.TryGetProperty("truncated", out var truncProp) &&
+                            truncProp.ValueKind == JsonValueKind.True;
+            if (truncated)
+            {
+                CloudSyncDiagnostics.Log("GiteeBackend", "Git tree truncated; fallback to full read");
+                return null;
+            }
+            var prefix = _config.PathPrefix.Trim().Trim('/').Replace('\\', '/');
+            var prefixWithSlash = string.IsNullOrEmpty(prefix) ? string.Empty : prefix + "/";
+            var blobs = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (doc.RootElement.TryGetProperty("tree", out var treeArray) && treeArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var entry in treeArray.EnumerateArray())
+                {
+                    if (!entry.TryGetProperty("type", out var typeProp) || typeProp.GetString() != "blob")
+                        continue;
+                    var path = entry.TryGetProperty("path", out var pathProp) ? pathProp.GetString() : null;
+                    var sha = entry.TryGetProperty("sha", out var shaProp) ? shaProp.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(sha))
+                        continue;
+                    var normalized = path.Replace('\\', '/').TrimStart('/');
+                    if (!string.IsNullOrEmpty(prefixWithSlash))
+                    {
+                        if (!normalized.StartsWith(prefixWithSlash, StringComparison.Ordinal))
+                            continue;
+                        normalized = normalized[prefixWithSlash.Length..];
+                    }
+                    blobs[normalized] = sha;
+                }
+            }
+            CloudSyncDiagnostics.Log("GiteeBackend", "Git tree fetched", ("blobs", blobs.Count), ("truncated", false));
+            return new GiteeTreeFetchResult(treeSha, blobs, Truncated: false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            CloudSyncDiagnostics.Log("GiteeBackend", "Git tree fetch error", ("error", ex.Message));
+            return null;
+        }
+    }
+
     private static string EncodePath(string path) => string.Join("/", path.Split('/').Select(Uri.EscapeDataString));
 }
 
@@ -1983,6 +2071,156 @@ internal sealed class GiteeCreateRepoPayload
 
     [JsonPropertyName("auto_init")]
     public bool AutoInit { get; set; } = true;
+}
+
+internal sealed record GiteeBranchHead(string CommitSha, string TreeSha);
+
+internal sealed record GiteeTreeFetchResult(string TreeSha, Dictionary<string, string> Blobs, bool Truncated);
+
+internal sealed class GiteeCachedKeyIndex
+{
+    public string BlobSha { get; set; } = string.Empty;
+    public List<string> Keys { get; set; } = [];
+}
+
+internal sealed class GiteeTreeBaseline
+{
+    public string ScopeKey { get; set; } = string.Empty;
+    public string CommitSha { get; set; } = string.Empty;
+    public string TreeSha { get; set; } = string.Empty;
+    public Dictionary<string, string> Blobs { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, GiteeCachedKeyIndex> KeyIndex { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class GiteeRemoteTreeSession
+{
+    private readonly string _scopeKey;
+    private readonly Dictionary<string, string> _previousBlobs;
+    private readonly HashSet<string> _dirtyPaths = new(StringComparer.Ordinal);
+
+    public GiteeRemoteTreeSession(
+        string scopeKey,
+        string commitSha,
+        string treeSha,
+        Dictionary<string, string> previousBlobs,
+        Dictionary<string, string> currentBlobs,
+        Dictionary<string, GiteeCachedKeyIndex> keyIndex,
+        bool commitChanged)
+    {
+        _scopeKey = scopeKey;
+        CommitSha = commitSha;
+        TreeSha = treeSha;
+        _previousBlobs = previousBlobs;
+        CurrentBlobs = currentBlobs;
+        KeyIndex = keyIndex;
+        CommitChanged = commitChanged;
+    }
+
+    public string CommitSha { get; }
+    public string TreeSha { get; }
+    public Dictionary<string, string> CurrentBlobs { get; }
+    public Dictionary<string, GiteeCachedKeyIndex> KeyIndex { get; }
+    public bool CommitChanged { get; }
+    public bool HasWrites => _dirtyPaths.Count > 0;
+
+    public string? GetCurrentBlobSha(string relativePath) =>
+        CurrentBlobs.TryGetValue(Normalize(relativePath), out var sha) ? sha : null;
+
+    public bool IsBlobUnchangedSinceBaseline(string relativePath)
+    {
+        var key = Normalize(relativePath);
+        if (_dirtyPaths.Contains(key)) return false;
+        return _previousBlobs.TryGetValue(key, out var prev) &&
+               CurrentBlobs.TryGetValue(key, out var curr) &&
+               !string.IsNullOrWhiteSpace(prev) &&
+               string.Equals(prev, curr, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void MarkPathDirty(string relativePath)
+    {
+        var key = Normalize(relativePath);
+        _dirtyPaths.Add(key);
+        CurrentBlobs.Remove(key);
+    }
+
+    public bool HasWriteFor(string relativePath) => _dirtyPaths.Contains(Normalize(relativePath));
+
+    public void SetKeyIndex(string extensionId, string blobSha, IReadOnlyList<string> keys)
+    {
+        if (string.IsNullOrWhiteSpace(blobSha)) return;
+        KeyIndex[extensionId] = new GiteeCachedKeyIndex
+        {
+            BlobSha = blobSha,
+            Keys = keys.ToList()
+        };
+    }
+
+    public void SaveBaseline()
+    {
+        var baseline = new GiteeTreeBaseline
+        {
+            ScopeKey = _scopeKey,
+            CommitSha = HasWrites ? string.Empty : CommitSha,
+            TreeSha = HasWrites ? string.Empty : TreeSha,
+            Blobs = CurrentBlobs,
+            KeyIndex = KeyIndex
+        };
+        GiteeTreeBaselineStore.Save(baseline);
+    }
+
+    private static string Normalize(string path) => path.Replace('\\', '/').TrimStart('/');
+}
+
+internal static class GiteeTreeBaselineStore
+{
+    private static readonly object FileLock = new();
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static string FilePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OpenQuickHost",
+        "gitee-tree-baseline.json");
+
+    public static GiteeTreeBaseline? Load(string scopeKey)
+    {
+        lock (FileLock)
+        {
+            try
+            {
+                if (!System.IO.File.Exists(FilePath)) return null;
+                var json = System.IO.File.ReadAllText(FilePath);
+                var data = JsonSerializer.Deserialize<GiteeTreeBaseline>(json, JsonOptions);
+                if (data == null || !string.Equals(data.ScopeKey, scopeKey, StringComparison.Ordinal))
+                    return null;
+                data.Blobs = new Dictionary<string, string>(data.Blobs ?? new(), StringComparer.Ordinal);
+                data.KeyIndex = new Dictionary<string, GiteeCachedKeyIndex>(data.KeyIndex ?? new(), StringComparer.OrdinalIgnoreCase);
+                return data;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    public static void Save(GiteeTreeBaseline baseline)
+    {
+        lock (FileLock)
+        {
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(FilePath);
+                if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+                var temp = FilePath + ".tmp";
+                System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(baseline, JsonOptions));
+                System.IO.File.Move(temp, FilePath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                CloudSyncDiagnostics.Log("GiteeBackend", "Tree baseline save failed", ("error", ex.Message));
+            }
+        }
+    }
 }
 
 internal sealed class GiteaCreateRepoPayload

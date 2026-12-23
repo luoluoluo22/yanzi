@@ -35,6 +35,11 @@ public static class YanziArtifactRetentionService
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yanzi");
                     var outcome = Sweep(root, DateTime.UtcNow, delete: true);
                     var legacy = SweepLegacyRuntime(root, DateTime.UtcNow, delete: true);
+                    var dataOutcome = SweepDataRoot(HostAssets.DataRootPath, DateTime.UtcNow, delete: true, isUpgrade: false);
+                    if (dataOutcome.DeletedCount > 0 || dataOutcome.Errors > 0)
+                        HostAssets.AppendLog($"Yanzi data root retention: deleted={dataOutcome.DeletedCount}, " +
+                            $"freedBytes={dataOutcome.FreedBytes}, errors={dataOutcome.Errors}, " +
+                            $"kept={dataOutcome.KeptCount}");
                     if (legacy.DeletedCount > 0 || legacy.Errors > 0)
                         HostAssets.AppendLog($"Legacy Runtime retention: deleted={legacy.DeletedCount}, " +
                             $"freedBytes={legacy.FreedBytes}, errors={legacy.Errors}");
@@ -50,6 +55,141 @@ public static class YanziArtifactRetentionService
                 await Task.Delay(SweepInterval).ConfigureAwait(false);
             }
         });
+    }
+
+    public static RetentionOutcome SweepDataRoot(string dataRoot, DateTime utcNow, bool delete, bool isUpgrade = false)
+    {
+        if (string.IsNullOrWhiteSpace(dataRoot) || !Directory.Exists(dataRoot))
+            return new RetentionOutcome(0, 0, 0, 0);
+        var rootInfo = new DirectoryInfo(Path.GetFullPath(dataRoot));
+        if ((rootInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+            return new RetentionOutcome(0, 0, 0, 0);
+
+        var now = utcNow.ToUniversalTime();
+        int deleted = 0, kept = 0, errors = 0;
+        long freed = 0;
+
+        void TryDeleteDir(string dirPath)
+        {
+            try
+            {
+                var di = new DirectoryInfo(dirPath);
+                if (!di.Exists || (di.Attributes & FileAttributes.ReparsePoint) != 0 || IsOwnedByLiveProcess(di.FullName)) { kept++; return; }
+                var bytes = GetDirectoryBytes(di.FullName);
+                if (!delete) { deleted++; freed += bytes; return; }
+                Directory.Delete(di.FullName, recursive: true);
+                deleted++; freed += bytes;
+            }
+            catch (Exception ex) { errors++; kept++; HostAssets.AppendLog($"DataRoot cleanup skipped ({Path.GetFileName(dirPath)}): {ex.GetType().Name}"); }
+        }
+
+        void TryDeleteFile(string filePath)
+        {
+            try
+            {
+                var fi = new FileInfo(filePath);
+                if (!fi.Exists || (fi.Attributes & FileAttributes.ReparsePoint) != 0) { kept++; return; }
+                var bytes = fi.Length;
+                if (!delete) { deleted++; freed += bytes; return; }
+                fi.Delete();
+                deleted++; freed += bytes;
+            }
+            catch { errors++; kept++; }
+        }
+
+        var upgradeMaxAge = isUpgrade ? TimeSpan.Zero : TimeSpan.FromDays(MinimumBackupAgeDays);
+        foreach (var dirName in new[] { "InstallRollback", "ReleaseSafety", "UpgradeStaging", "P2PInstallPackages" })
+        {
+            var container = Path.Combine(rootInfo.FullName, dirName);
+            if (!Directory.Exists(container)) continue;
+            foreach (var sub in Directory.EnumerateDirectories(container, "*", SearchOption.TopDirectoryOnly))
+            {
+                var di = new DirectoryInfo(sub);
+                var ts = di.CreationTimeUtc > di.LastWriteTimeUtc ? di.CreationTimeUtc : di.LastWriteTimeUtc;
+                if (now - ts >= upgradeMaxAge) TryDeleteDir(sub); else kept++;
+            }
+            foreach (var f in Directory.EnumerateFiles(container, "*", SearchOption.TopDirectoryOnly))
+            {
+                var fi = new FileInfo(f);
+                var ts = fi.CreationTimeUtc > fi.LastWriteTimeUtc ? fi.CreationTimeUtc : fi.LastWriteTimeUtc;
+                if (now - ts >= upgradeMaxAge) TryDeleteFile(f); else kept++;
+            }
+        }
+
+        var backupsDir = Path.Combine(rootInfo.FullName, "Backups");
+        if (Directory.Exists(backupsDir))
+        {
+            foreach (var sub in Directory.EnumerateDirectories(backupsDir, "pre-upgrade-*", SearchOption.TopDirectoryOnly))
+            {
+                var di = new DirectoryInfo(sub);
+                var ts = di.CreationTimeUtc > di.LastWriteTimeUtc ? di.CreationTimeUtc : di.LastWriteTimeUtc;
+                if (now - ts >= upgradeMaxAge) TryDeleteDir(sub); else kept++;
+            }
+        }
+
+        var staleRules = new (string RelPath, TimeSpan MaxAge)[]
+        {
+            ("Temp", TimeSpan.FromDays(isUpgrade ? 1 : 3)),
+            ("Diagnostics", TimeSpan.FromDays(7)),
+            (Path.Combine("temporary-transfer", "inbox"), TimeSpan.FromDays(7)),
+            ("DevBuilds", TimeSpan.FromDays(7)),
+        };
+        foreach (var (rel, maxAge) in staleRules)
+        {
+            var container = Path.Combine(rootInfo.FullName, rel);
+            if (!Directory.Exists(container)) continue;
+            foreach (var sub in Directory.EnumerateDirectories(container, "*", SearchOption.TopDirectoryOnly))
+            {
+                var di = new DirectoryInfo(sub);
+                var ts = di.CreationTimeUtc > di.LastWriteTimeUtc ? di.CreationTimeUtc : di.LastWriteTimeUtc;
+                if (now - ts >= maxAge) TryDeleteDir(sub); else kept++;
+            }
+            foreach (var f in Directory.EnumerateFiles(container, "*", SearchOption.TopDirectoryOnly))
+            {
+                var fi = new FileInfo(f);
+                var ts = fi.CreationTimeUtc > fi.LastWriteTimeUtc ? fi.CreationTimeUtc : fi.LastWriteTimeUtc;
+                if (now - ts >= maxAge) TryDeleteFile(f); else kept++;
+            }
+        }
+
+        foreach (var wvBase in new[] { Path.Combine(rootInfo.FullName, "AppWebView2", "EBWebView", "Default"), Path.Combine(rootInfo.FullName, "TvCache", "WebView2", "EBWebView", "Default") })
+        {
+            if (!Directory.Exists(wvBase)) continue;
+            foreach (var cacheLeaf in new[] { "Cache", "Code Cache", "GPUCache" })
+            {
+                var cacheDir = Path.Combine(wvBase, cacheLeaf);
+                if (Directory.Exists(cacheDir) && (isUpgrade || GetDirectoryBytes(cacheDir) > 512L * 1024 * 1024))
+                    TryDeleteDir(cacheDir);
+            }
+        }
+
+        var tvCacheDir = Path.Combine(rootInfo.FullName, "TvCache");
+        if (Directory.Exists(tvCacheDir))
+        {
+            try
+            {
+                var tsFiles = Directory.EnumerateFiles(tvCacheDir, "*.ts", SearchOption.AllDirectories).Select(static p => new FileInfo(p)).OrderByDescending(static f => f.LastWriteTimeUtc).ToList();
+                long totalTsBytes = tsFiles.Sum(static f => f.Length);
+                for (var i = tsFiles.Count - 1; i >= 0; i--)
+                {
+                    var f = tsFiles[i];
+                    if (now - f.LastWriteTimeUtc >= TimeSpan.FromDays(isUpgrade ? 1 : 3) || totalTsBytes > 300L * 1024 * 1024)
+                    {
+                        var len = f.Length; TryDeleteFile(f.FullName); totalTsBytes -= len;
+                    }
+                }
+            }
+            catch { errors++; }
+        }
+
+        var easyTierDir = Path.Combine(rootInfo.FullName, "Runtimes", "EasyTier");
+        if (Directory.Exists(easyTierDir))
+        {
+            foreach (var zip in Directory.EnumerateFiles(easyTierDir, "*.zip", SearchOption.AllDirectories)) TryDeleteFile(zip);
+            var dirs = Directory.EnumerateDirectories(easyTierDir, "*", SearchOption.TopDirectoryOnly).Select(static p => new DirectoryInfo(p)).OrderByDescending(static d => d.LastWriteTimeUtc).ToList();
+            for (var i = 1; i < dirs.Count; i++) TryDeleteDir(dirs[i].FullName);
+        }
+        return new RetentionOutcome(deleted, freed, kept, errors);
     }
 
     private static bool IsInstalledSingleProcessHost()

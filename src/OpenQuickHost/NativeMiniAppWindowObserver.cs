@@ -67,7 +67,7 @@ internal static class NativeMiniAppWindowObserver
         uint eventThread, uint eventTime)
     {
         if (eventType != EventObjectShow || objectId != ObjIdWindow || childId != 0 ||
-            hwnd == IntPtr.Zero || Handled.Contains(hwnd))
+            hwnd == IntPtr.Zero)
             return;
         try
         {
@@ -98,27 +98,67 @@ internal static class NativeMiniAppWindowObserver
                 catch (InvalidOperationException) { }
             }
 
-            if (!WindowThreads.TryGetValue(thread, out var command))
+            if (!Handled.Contains(hwnd))
             {
-                Pending.RemoveAll(x => x.Expires < DateTimeOffset.UtcNow);
-                var candidates = Pending.Select(x => x.Command)
-                    .GroupBy(x => x.ExtensionId, StringComparer.OrdinalIgnoreCase)
-                    .Select(x => x.First()).ToArray();
-                if (candidates.Length != 1) return;
-                command = candidates[0];
-                Pending.RemoveAll(x => string.Equals(x.Command.ExtensionId,
-                    command.ExtensionId, StringComparison.OrdinalIgnoreCase));
-                WindowThreads[thread] = command;
+                if (!WindowThreads.TryGetValue(thread, out var command))
+                {
+                    Pending.RemoveAll(x => x.Expires < DateTimeOffset.UtcNow);
+                    var candidates = Pending.Select(x => x.Command)
+                        .GroupBy(x => x.ExtensionId, StringComparer.OrdinalIgnoreCase)
+                        .Select(x => x.First()).ToArray();
+                    if (candidates.Length != 1) return;
+                    command = candidates[0];
+                    Pending.RemoveAll(x => string.Equals(x.Command.ExtensionId,
+                        command.ExtensionId, StringComparison.OrdinalIgnoreCase));
+                    WindowThreads[thread] = command;
+                }
+
+                Handled.Add(hwnd);
+                MiniAppTaskbarIdentity.EnsureNativeHandle(hwnd, command);
             }
 
-            Handled.Add(hwnd);
-            MiniAppTaskbarIdentity.EnsureNativeHandle(hwnd, command);
+            BringToForeground(hwnd);
         }
         catch (Exception ex)
         {
             HostAssets.AppendLog("[MiniAppTaskbar] Native window observe failed: " +
                                  ex.GetType().Name + ": " + ex.Message);
         }
+    }
+
+    internal static void BringToForeground(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (Win32Native.IsIconic(hwnd))
+                Win32Native.ShowWindow(hwnd, Win32Native.SW_RESTORE);
+
+            Win32Native.SetWindowPos(hwnd, Win32Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_SHOWWINDOW);
+            WindowSensorHelper.ForceSetForegroundWindow(hwnd);
+
+            var app = System.Windows.Application.Current;
+            if (app != null && !app.Dispatcher.HasShutdownStarted)
+            {
+                app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    try
+                    {
+                        Win32Native.SetWindowPos(hwnd, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0,
+                            Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE);
+                        WindowSensorHelper.ForceSetForegroundWindow(hwnd);
+                    }
+                    catch { }
+                }));
+            }
+            else
+            {
+                Win32Native.SetWindowPos(hwnd, Win32Native.HWND_NOTOPMOST, 0, 0, 0, 0,
+                    Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE);
+            }
+        }
+        catch { }
     }
 
     private delegate void WinEventCallback(

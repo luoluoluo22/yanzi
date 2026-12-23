@@ -2343,13 +2343,26 @@ public partial class MainWindow
         var personalTask = _cloudSyncClient.GetUserConfigAsync<CloudPersonalSyncConfigSnapshot>(CloudPersonalSyncConfigId);
         var legacyTask = _cloudSyncClient.GetUserConfigAsync<CloudPersonalSyncConfigSnapshot>(CloudLegacyWebDavConfigId);
         var quickPanelTask = _cloudSyncClient.GetUserConfigAsync<CloudQuickPanelConfigSnapshot>(CloudQuickPanelConfigId);
-        var yanmTask = _cloudSyncClient.GetYanmStateAsync();
+        var yanmTask = SafeGetYanmStateForProbeAsync();
 
         await Task.WhenAll(personalTask, legacyTask, quickPanelTask, yanmTask);
         return personalTask.Result != null ||
                legacyTask.Result != null ||
                quickPanelTask.Result != null ||
                yanmTask.Result?.Yanm != null;
+    }
+
+    private async Task<YanmStateResponse?> SafeGetYanmStateForProbeAsync()
+    {
+        try
+        {
+            return await _cloudSyncClient!.GetYanmStateAsync();
+        }
+        catch (Exception ex)
+        {
+            CloudSyncDiagnostics.Log("MainWindow.CloudRefresh", "Probe yanm state skipped", ("error", ex.Message));
+            return null;
+        }
     }
 
     private void ShowSettingsCloudSyncProgressToast(string message)

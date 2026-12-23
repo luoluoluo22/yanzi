@@ -113,7 +113,9 @@ internal static class MiniAppTaskbarIdentity
                 if (icon is null && command.VectorIcon is not null)
                     icon = new DrawingImage(new GeometryDrawing(
                         command.AccentBrush, null, command.VectorIcon));
-                return icon is null ? null : WriteStableIcon(icon, HashId(command.ExtensionId));
+                if (icon is null)
+                    icon = BuildFallbackBadgeIcon(command);
+                return WriteStableIcon(icon, HashId(command.ExtensionId));
             });
             if (string.IsNullOrEmpty(iconPath)) return;
             ConfigureHandle(handle, command, iconPath);
@@ -124,6 +126,30 @@ internal static class MiniAppTaskbarIdentity
             HostAssets.AppendLog("[MiniAppTaskbar] Native identity skipped: " +
                                  command.ExtensionId + " " + ex.GetType().Name);
         }
+    }
+
+    private static ImageSource BuildFallbackBadgeIcon(CommandItem command)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var bg = command.AccentBrush ?? System.Windows.Media.Brushes.DodgerBlue;
+            dc.DrawRoundedRectangle(bg, null, new Rect(2, 2, 60, 60), 14, 14);
+            var label = string.IsNullOrWhiteSpace(command.Title) ? "Y" : command.Title.Trim()[..1].ToUpperInvariant();
+            var formatted = new FormattedText(
+                label,
+                System.Globalization.CultureInfo.CurrentUICulture,
+                System.Windows.FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"),
+                32,
+                System.Windows.Media.Brushes.White,
+                1.0);
+            dc.DrawText(formatted, new System.Windows.Point((64 - formatted.Width) / 2, (64 - formatted.Height) / 2));
+        }
+        var rtb = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        rtb.Freeze();
+        return rtb;
     }
 
     private static string HashId(string id) =>

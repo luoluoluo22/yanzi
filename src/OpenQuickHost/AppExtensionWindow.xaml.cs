@@ -1127,8 +1127,16 @@ public partial class AppExtensionWindow : Window
             if (Win32Native.GetForegroundWindow() != handle)
             {
                 Topmost = true;
-                Topmost = false;
                 recovered = WindowSensorHelper.ForceSetForegroundWindow(handle) || recovered;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    try
+                    {
+                        Topmost = false;
+                        Activate();
+                    }
+                    catch { }
+                }));
             }
 
             if (Win32Native.GetForegroundWindow() != handle)

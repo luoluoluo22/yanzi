@@ -21,6 +21,35 @@ export function createSyncApi(api) {
   const { HttpError, ensureUser, getUserWebDavConfig, getYanmStateViewUrl, handleAttachments, hmacSha256, isoNow, json, normalizeOptionalIsoDate, normalizeSyncObjectId, normalizeSyncRevision, normalizeYanmComponentStatePatch, notifyDeviceRelay, patchYanmComponentStateForUser, readJson, readUserSyncObject, readUserSyncObjectHistory, readUserSyncObjects, readYanmStateForUser, requireAuth, writeUserSyncObject, writeYanmStateForUser } = api;
 async function handleSyncApi(request, env, ctx) {
   const url = new URL(request.url);
+  if (url.pathname === "/v1/hooks/gitee" && request.method === "POST") {
+    const expectedSecret = String(env.GITEE_WEBHOOK_SECRET || "").trim();
+    if (!expectedSecret) {
+      return json({ ok: false, error: "webhook_not_configured" }, 503);
+    }
+    const providedSecret = String(request.headers.get("X-Gitee-Token") || "").trim();
+    if (!providedSecret || providedSecret !== expectedSecret) {
+      return json({ ok: false, error: "unauthorized" }, 401);
+    }
+    const userId = String(url.searchParams.get("userId") || "").trim();
+    if (!userId) {
+      return json({ ok: false, error: "missing_user_id" }, 400);
+    }
+    const payload = await readJson(request).catch(() => ({}));
+    const ref = String(payload?.ref || "");
+    const branch = String(url.searchParams.get("branch") || "master").trim();
+    if (ref && ref !== `refs/heads/${branch}`) {
+      return json({ ok: true, relayed: false, reason: "branch_ignored", ref });
+    }
+    const commitSha = String(payload?.after || payload?.head_commit?.id || "").trim() || null;
+    ctx.waitUntil(notifyDeviceRelay(env, userId, {
+      type: "sync-ready",
+      userId,
+      objectId: "personal-sync:gitee",
+      commitSha,
+      updatedByDeviceId: null
+    }));
+    return json({ ok: true, relayed: true, commitSha });
+  }
   if (url.pathname === "/v1/sync/capabilities" && request.method === "GET") {
     await requireAuth(request, env);
     const {objectSyncAvailable, objectHistoryAvailable} = await getCapabilitiesSchema(env.DB);

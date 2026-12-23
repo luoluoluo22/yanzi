@@ -450,7 +450,7 @@ public sealed partial class PersonalSyncService
                     }
                     else
                     {
-                        mergedMap[extensionId] = localEntry;
+                        mergedMap[extensionId] = remoteEntry;
                     }
                     continue;
                 }
@@ -1774,27 +1774,96 @@ public sealed partial class PersonalSyncService
             }
             return true;
         }
-        catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
+        catch (Exception ex) when (IsExtensionDirectoryLockException(ex))
         {
+            var targetDir = Path.Combine(HostAssets.ExtensionsPath, entry.ExtensionId);
+            var stoppedAny = false;
             if (RunningExtensionRegistry.IsRunning(entry.ExtensionId))
             {
                 HostAssets.AppendLog($"Personal sync hot-stopping running extension for update: id={entry.ExtensionId}");
                 await RunningExtensionRegistry.TerminateByExtensionIdAndWaitAsync(entry.ExtensionId, 4000, cancellationToken);
+                stoppedAny = true;
+            }
+            if (await TerminateProcessesReferencingDirectoryAsync(targetDir, entry.ExtensionId, cancellationToken) > 0)
+            {
+                stoppedAny = true;
+            }
+            if (stoppedAny)
+            {
                 try
                 {
-                    await ReplaceDirectoryFromPackageAsync(Path.Combine(HostAssets.ExtensionsPath, entry.ExtensionId), packageBytes, cancellationToken);
+                    await ReplaceDirectoryFromPackageAsync(targetDir, packageBytes, cancellationToken);
                     HostAssets.AppendLog($"Personal sync hot-updated extension without host restart: id={entry.ExtensionId} v{entry.Version}");
                     ExtensionHotUpdated?.Invoke(entry.ExtensionId);
                     return true;
                 }
-                catch (IOException retryEx) when (retryEx.HResult == unchecked((int)0x80070020) || retryEx.HResult == unchecked((int)0x80070021))
+                catch (Exception retryEx) when (IsExtensionDirectoryLockException(retryEx))
                 {
                 }
             }
             StagePendingExtensionUpdate(entry, packageBytes);
-            HostAssets.AppendLog($"Personal sync extension update deferred until files are released: id={entry.ExtensionId}, reason=sharing-violation");
+            HostAssets.AppendLog($"Personal sync extension update deferred until files are released: id={entry.ExtensionId}, reason={ex.GetType().Name}");
             return false;
         }
+    }
+
+    private static bool IsExtensionDirectoryLockException(Exception ex)
+        => ex is UnauthorizedAccessException ||
+           (ex is IOException ioEx &&
+            (ioEx.HResult == unchecked((int)0x80070020) ||
+             ioEx.HResult == unchecked((int)0x80070021) ||
+             ioEx.HResult == unchecked((int)0x80070005)));
+
+    private static async Task<int> TerminateProcessesReferencingDirectoryAsync(
+        string targetDirectory,
+        string extensionId,
+        CancellationToken cancellationToken)
+    {
+        var normalizedDir = Path.GetFullPath(targetDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var killed = 0;
+        var currentPid = Environment.ProcessId;
+        var matchingPids = await Task.Run(() =>
+        {
+            var pids = new List<int>();
+            try
+            {
+                using var searcher = new System.Management.ManagementObjectSearcher(
+                    "SELECT ProcessId, CommandLine FROM Win32_Process WHERE CommandLine IS NOT NULL");
+                using var results = searcher.Get();
+                foreach (var obj in results)
+                {
+                    var cmd = obj["CommandLine"] as string;
+                    if (string.IsNullOrWhiteSpace(cmd)) continue;
+                    if (cmd.IndexOf(normalizedDir, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    var pidObj = obj["ProcessId"];
+                    if (pidObj != null && int.TryParse(pidObj.ToString(), out var pid) && pid > 0 && pid != currentPid)
+                        pids.Add(pid);
+                }
+            }
+            catch (Exception ex)
+            {
+                HostAssets.AppendLog($"Personal sync process scan failed for {extensionId}: {ex.Message}");
+            }
+            return pids;
+        }, cancellationToken);
+
+        foreach (var pid in matchingPids)
+        {
+            try
+            {
+                using var proc = System.Diagnostics.Process.GetProcessById(pid);
+                HostAssets.AppendLog($"Personal sync stopping extension child process: id={extensionId}, pid={pid}, name={proc.ProcessName}");
+                proc.Kill(entireProcessTree: true);
+                proc.WaitForExit(2000);
+                killed++;
+            }
+            catch (Exception ex)
+            {
+                HostAssets.AppendLog($"Personal sync failed stopping child process pid={pid} for {extensionId}: {ex.Message}");
+            }
+        }
+        return killed;
     }
 
     internal static event Action<string>? ExtensionHotUpdated;

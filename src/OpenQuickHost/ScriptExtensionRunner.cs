@@ -270,10 +270,31 @@ public static class ScriptExtensionRunner
                                        win.GetType().GetMethod("Show");
                     if (toggleMethod != null)
                     {
+                        NativeMiniAppWindowObserver.Arm(command);
                         var invocation = toggleMethod.Invoke(win, null);
                         if (invocation is Task task)
                         {
                             await task.ConfigureAwait(false);
+                        }
+
+                        var uiObj = win is System.Windows.Window
+                            ? win
+                            : (HostObjectRegistry.TryGetObject($"{command.ExtensionId}-ui-window", out var uiWin) ? uiWin : null);
+                        if (uiObj is System.Windows.Window wpfWindow)
+                        {
+                            _ = wpfWindow.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                            {
+                                try
+                                {
+                                    var hwnd = new System.Windows.Interop.WindowInteropHelper(wpfWindow).Handle;
+                                    if (hwnd != IntPtr.Zero)
+                                    {
+                                        MiniAppTaskbarIdentity.EnsureNativeHandle(hwnd, command);
+                                        NativeMiniAppWindowObserver.BringToForeground(hwnd);
+                                    }
+                                }
+                                catch { }
+                            }));
                         }
 
                         HostAssets.AppendLog($"ScriptRunner toggled already running window: id={command.ExtensionId}");

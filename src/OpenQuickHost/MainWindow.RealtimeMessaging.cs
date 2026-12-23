@@ -22,6 +22,40 @@ public partial class MainWindow
     internal event Action<string, string>? MobileReceiptReceived;
     private readonly Dictionary<string, string> _mobileReceipts = new();
     internal string? GetMobileReceipt(string id) => _mobileReceipts.GetValueOrDefault(id);
+
+    private static bool ShouldTriggerGiteeNudge(string? commitSha)
+    {
+        var settings = AppSettingsStore.Load();
+        if (!PersonalSyncBackendFactory.IsConfigured(settings) ||
+            !string.Equals(settings.PersonalSync.Provider, "gitee", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return PersonalSyncService.IsRemoteGiteeCommitNewer(settings, commitSha);
+    }
+
+    private async Task CheckGiteeHeadFallbackAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var settings = AppSettingsStore.Load();
+            if (!PersonalSyncBackendFactory.IsConfigured(settings) ||
+                !string.Equals(settings.PersonalSync.Provider, "gitee", StringComparison.OrdinalIgnoreCase))
+                return;
+            var service = new PersonalSyncService(settings);
+            var remoteCommitSha = await service.TryGetRemoteGiteeCommitShaAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(remoteCommitSha) &&
+                PersonalSyncService.IsRemoteGiteeCommitNewer(settings, remoteCommitSha))
+            {
+                HostAssets.AppendLog($"Gitee fallback poll detected new commit: commitSha={remoteCommitSha}; triggering incremental sync.");
+                await Dispatcher.InvokeAsync(() => QueueBackgroundWebDavSync("gitee-poll-fallback", forceImmediate: true));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            HostAssets.AppendDebug("Gitee fallback head check deferred: " + error.GetType().Name);
+        }
+    }
+
     private async Task RunMobileWebSocketAsync(CancellationToken cancellationToken)
     {
         using var socket = await _cloudSyncClient!.ConnectDeviceRelayAsync(_desktopDeviceId!, cancellationToken);
@@ -41,6 +75,7 @@ public partial class MainWindow
         {
             try
             {
+                var tickCount = 0;
                 while (!heartbeatLifetime.IsCancellationRequested && socket.State == WebSocketState.Open)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(25), heartbeatLifetime.Token);
@@ -54,6 +89,9 @@ public partial class MainWindow
                     if (socket.State != WebSocketState.Open) break;
                     await socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes("ping")),
                         WebSocketMessageType.Text, true, heartbeatLifetime.Token);
+                    tickCount++;
+                    if (tickCount % 5 == 0)
+                        _ = CheckGiteeHeadFallbackAsync(heartbeatLifetime.Token);
                 }
             }
             catch (OperationCanceledException) when (heartbeatLifetime.IsCancellationRequested) { }
@@ -111,8 +149,19 @@ public partial class MainWindow
                     var objectId = root.TryGetProperty("objectId", out var objectIdElement)
                         ? objectIdElement.GetString()
                         : null;
-                    if (string.IsNullOrWhiteSpace(updatedByDeviceId) ||
-                        !string.Equals(updatedByDeviceId, _desktopDeviceId, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(objectId, "personal-sync:gitee", StringComparison.Ordinal))
+                    {
+                        var commitSha = root.TryGetProperty("commitSha", out var commitShaElement)
+                            ? commitShaElement.GetString()
+                            : null;
+                        if (ShouldTriggerGiteeNudge(commitSha))
+                        {
+                            HostAssets.AppendLog($"Gitee push nudge received: commitSha={commitSha ?? "(empty)"}; triggering incremental sync.");
+                            await Dispatcher.InvokeAsync(() => QueueBackgroundWebDavSync("gitee-nudge", forceImmediate: true));
+                        }
+                    }
+                    else if (string.IsNullOrWhiteSpace(updatedByDeviceId) ||
+                             !string.Equals(updatedByDeviceId, _desktopDeviceId, StringComparison.OrdinalIgnoreCase))
                     {
                         ExtensionStorageService.NotifyAccountCloudChanged();
                         if (string.Equals(objectId, AccountEnvironmentSecretVault.ObjectId, StringComparison.Ordinal))

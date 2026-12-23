@@ -173,6 +173,14 @@ public partial class App : WpfApplication
                     {
                         UriProtocolRegistrationService.EnsureRegistered(exePath);
                     }
+
+                    // 升级时从源头自动清理历史升级回滚、临时构建与超限缓存
+                    var cleanup = YanziArtifactRetentionService.SweepDataRoot(
+                        HostAssets.DataRootPath, DateTime.UtcNow, delete: true, isUpgrade: true);
+                    if (cleanup.DeletedCount > 0 || cleanup.Errors > 0)
+                    {
+                        HostAssets.AppendLog($"Velopack AfterUpdate cleanup: deleted={cleanup.DeletedCount}, freedBytes={cleanup.FreedBytes}, errors={cleanup.Errors}");
+                    }
                 }
                 catch (System.Exception ex)
                 {

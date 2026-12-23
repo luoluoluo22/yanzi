@@ -108,11 +108,14 @@ public static partial class ExtensionStorageService
         if (onlyExtensionIds != null)
             known = known.Where(id => onlyExtensionIds.Contains(id, StringComparer.OrdinalIgnoreCase)).ToArray();
         var service = new PersonalSyncService(settings);
+        var remoteTree = await service.TryOpenRemoteTreeSessionAsync(cancellationToken);
         var restored = 0;
         var published = 0;
         var skipped = 0;
         var existingBinaryReadsAvoided = 0;
         var binaryKeyIndexReadsAvoided = 0;
+        var unchangedObjectReadsAvoided = 0;
+        var keyIndexReadsAvoided = 0;
         foreach (var extensionId in known)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -126,17 +129,54 @@ public static partial class ExtensionStorageService
                     StringComparison.OrdinalIgnoreCase)).Select(static state => state.Key)
                 .Concat(localFiles.Keys).Distinct(StringComparer.Ordinal).ToArray();
 
+            var remoteReadCache = new Dictionary<string, ExtensionDataObject?>(StringComparer.Ordinal);
+            var skippedUnchangedKeys = new HashSet<string>(StringComparer.Ordinal);
+            IReadOnlyList<string>? cachedRemoteKeys = null;
+            var duplicateObjectReadsAvoided = 0;
             try
             {
                 // Backfill old installation keys without publishing conflicted contents.
-                if (indexKeys.Length != 0)
-                    await service.PublishExtensionDataKeysAsync(extensionId, indexKeys, cancellationToken);
+                var keyIndexPath = PersonalSyncService.ResolveExtensionKeyIndexPath(extensionId);
+                var remoteKeyIndexSha = remoteTree?.GetCurrentBlobSha(keyIndexPath);
+                if (remoteTree != null &&
+                    remoteKeyIndexSha != null &&
+                    remoteTree.KeyIndex.TryGetValue(extensionId, out var cachedIdx) &&
+                    string.Equals(cachedIdx.BlobSha, remoteKeyIndexSha, StringComparison.OrdinalIgnoreCase) &&
+                    indexKeys.All(k => cachedIdx.Keys.Contains(ExtensionDataObjectStore.NormalizeKey(k), StringComparer.Ordinal)))
+                {
+                    cachedRemoteKeys = cachedIdx.Keys;
+                    keyIndexReadsAvoided++;
+                }
+                else if (indexKeys.Length != 0)
+                {
+                    cachedRemoteKeys = await service.PublishExtensionDataKeysWithResultAsync(extensionId, indexKeys, cancellationToken);
+                    if (remoteTree != null)
+                    {
+                        if (remoteKeyIndexSha == null ||
+                            indexKeys.Any(k => !cachedRemoteKeys.Contains(ExtensionDataObjectStore.NormalizeKey(k), StringComparer.Ordinal)))
+                            remoteTree.MarkPathDirty(keyIndexPath);
+                        else
+                            remoteTree.SetKeyIndex(extensionId, remoteKeyIndexSha, cachedRemoteKeys);
+                    }
+                }
+                else if (remoteTree != null && remoteKeyIndexSha == null)
+                {
+                    cachedRemoteKeys = [];
+                    keyIndexReadsAvoided++;
+                }
                 foreach (var file in localFiles)
                 {
                     if (ExtensionDataSyncStateStore.Get(extensionId, file.Key)?.Conflict != null)
                         continue;
                     if (IsPortableBinaryAsset(file.Key))
                     {
+                        var legacyPath = PersonalSyncService.ResolveLegacyExtensionDataPath(extensionId, file.Key);
+                        if (remoteTree != null && remoteTree.IsBlobUnchangedSinceBaseline(legacyPath))
+                        {
+                            unchangedObjectReadsAvoided++;
+                            skippedUnchangedKeys.Add(file.Key);
+                            continue;
+                        }
                         // indexKeys, including every localFiles key, were published
                         // and confirmed above. Avoid a redundant catalog roundtrip
                         // for every binary while retaining remote content comparison.
@@ -150,14 +190,27 @@ public static partial class ExtensionStorageService
                     }
                     else
                     {
-                        var old = await service.TryReadExtensionDataAsync(extensionId, file.Key, cancellationToken);
                         var localValue = await File.ReadAllTextAsync(file.Value, cancellationToken);
                         var localHash = ExtensionDataObjectStore.ComputeContentHash(localValue);
                         var baseline = ExtensionDataSyncStateStore.Get(extensionId, file.Key);
+                        var objectPath = PersonalSyncService.ResolveExtensionObjectPath(extensionId, file.Key);
+                        if (remoteTree != null &&
+                            baseline is { Pending: false, Conflict: null, LastRemoteRevision: > 0 } &&
+                            string.Equals(baseline.LocalContentHash, localHash, StringComparison.OrdinalIgnoreCase) &&
+                            remoteTree.IsBlobUnchangedSinceBaseline(objectPath))
+                        {
+                            unchangedObjectReadsAvoided++;
+                            skippedUnchangedKeys.Add(file.Key);
+                            continue;
+                        }
+                        var old = await service.TryReadExtensionDataAsync(extensionId, file.Key, cancellationToken);
+                        remoteReadCache[file.Key] = old.Value;
                         if (old.Value == null)
                         {
                             var written = await service.WriteExtensionDataTextAsync(extensionId, file.Key, localValue, cancellationToken);
                             ExtensionDataSyncStateStore.MarkSynced(written.Value);
+                            remoteReadCache[file.Key] = written.Value;
+                            remoteTree?.MarkPathDirty(objectPath);
                             published++;
                         }
                         else if (!old.Value.Deleted && old.Value.ContentHash.Equals(localHash, StringComparison.OrdinalIgnoreCase))
@@ -171,17 +224,22 @@ public static partial class ExtensionStorageService
                             // Upload only when the source still matches the last observed cloud revision.
                             var written = await service.WriteExtensionDataTextAsync(extensionId, file.Key, localValue, cancellationToken);
                             ExtensionDataSyncStateStore.MarkSynced(written.Value);
+                            remoteReadCache[file.Key] = written.Value;
+                            remoteTree?.MarkPathDirty(objectPath);
                             published++;
                         }
                     }
                 }
 
                 // Index is separate from extension package zip and works on a fresh machine.
-                var remoteKeys = await service.GetExtensionDataKeysAsync(extensionId, cancellationToken);
+                var remoteKeys = cachedRemoteKeys ?? await service.GetExtensionDataKeysAsync(extensionId, cancellationToken);
+                if (remoteTree != null && cachedRemoteKeys == null && remoteKeyIndexSha != null)
+                    remoteTree.SetKeyIndex(extensionId, remoteKeyIndexSha, remoteKeys);
                 foreach (var key in remoteKeys)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!IsPortableDataForExtension(extensionId, key)) continue;
+                    if (skippedUnchangedKeys.Contains(key)) continue;
                     var localPath = Path.GetFullPath(Path.Combine(dir, key.Replace('/', Path.DirectorySeparatorChar)));
                     var prefix = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                     if (!localPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
@@ -208,7 +266,16 @@ public static partial class ExtensionStorageService
                         restored++;
                         continue;
                     }
-                    var remote = (await service.TryReadExtensionDataAsync(extensionId, key, cancellationToken)).Value;
+                    ExtensionDataObject? remote;
+                    if (remoteReadCache.TryGetValue(key, out var cachedRemote))
+                    {
+                        remote = cachedRemote;
+                        duplicateObjectReadsAvoided++;
+                    }
+                    else
+                    {
+                        remote = (await service.TryReadExtensionDataAsync(extensionId, key, cancellationToken)).Value;
+                    }
                     if (remote == null) continue;
                     var state = ExtensionDataSyncStateStore.Get(extensionId, key);
                     if (state?.Conflict != null || state?.Pending == true)
@@ -259,7 +326,8 @@ public static partial class ExtensionStorageService
                 HostAssets.AppendLog($"Extension data recovery failed: id={extensionId}, error={ex.Message}");
             }
         }
-        HostAssets.AppendLog($"Extension data recovery completed: restored={restored}, published={published}, skipped={skipped}, existingBinaryReadsAvoided={existingBinaryReadsAvoided}, binaryKeyIndexReadsAvoided={binaryKeyIndexReadsAvoided}");
+        remoteTree?.SaveBaseline();
+        HostAssets.AppendLog($"Extension data recovery completed: restored={restored}, published={published}, skipped={skipped}, existingBinaryReadsAvoided={existingBinaryReadsAvoided}, binaryKeyIndexReadsAvoided={binaryKeyIndexReadsAvoided}, unchangedObjectReadsAvoided={unchangedObjectReadsAvoided}, keyIndexReadsAvoided={keyIndexReadsAvoided}, treeCommitChanged={remoteTree?.CommitChanged}, treeEntryCount={remoteTree?.CurrentBlobs.Count}");
         return new ExtensionDataRecoveryResult(restored, published, skipped);
     }
 
