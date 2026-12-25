@@ -25,6 +25,12 @@ public partial class MainWindow
     private readonly Yanzi.Core.AccountSyncCoordinator _accountObjectSyncLock = new();
     private int _backgroundPersonalSyncFailureCount;
     private DateTimeOffset _backgroundPersonalSyncRetryAfterUtc = DateTimeOffset.MinValue;
+    private static readonly TimeSpan StartupSyncFailureGracePeriod = TimeSpan.FromMinutes(15);
+    private readonly DateTimeOffset _startupSyncGraceUntilUtc = DateTimeOffset.UtcNow.Add(StartupSyncFailureGracePeriod);
+    private bool _cloudReconnectPendingAfterCurrentRun;
+    private string? _cloudReconnectPendingAfterCurrentRunReason;
+
+    private bool IsWithinStartupSyncGracePeriod() => DateTimeOffset.UtcNow < _startupSyncGraceUntilUtc;
     private const string PublicStoreOrigin = "https://yanzi.luoluoluo.cc.cd";
 
     public static string BuildExtensionStoreUrl(string extensionId)
@@ -174,6 +180,11 @@ public partial class MainWindow
             if (!allowLoginPrompt && IsTransientNetworkException(ex))
             {
                 ScheduleSilentCloudReconnect("refresh-cloud-failed");
+                if (IsWithinStartupSyncGracePeriod())
+                {
+                    SyncStatus = "网络尚未就绪，将在约 15 分钟内自动重试云同步...";
+                    return;
+                }
             }
 
             if (allowLoginPrompt && await TryRecoverAuthenticationAsync(ex))
@@ -661,9 +672,12 @@ public partial class MainWindow
             CloudSyncDiagnostics.Log("MainWindow.Auth", "Ensure authenticated failed", ("allowPrompt", allowPrompt), ("error", ex.Message));
             if (!allowPrompt)
             {
-                SyncStatus = $"云端账号同步失败，已跳过登录弹窗：{FormatExceptionMessage(ex)}";
+                var isTransient = IsTransientNetworkException(ex);
+                SyncStatus = isTransient && IsWithinStartupSyncGracePeriod()
+                    ? "网络尚未就绪，已跳过登录弹窗，将在约 15 分钟内自动重试..."
+                    : $"云端账号同步失败，已跳过登录弹窗：{FormatExceptionMessage(ex)}";
                 HostAssets.AppendLog($"Cloud silent auth failed: {FormatExceptionMessage(ex)}");
-                if (IsTransientNetworkException(ex))
+                if (isTransient)
                 {
                     ScheduleSilentCloudReconnect("silent-auth-failed");
                 }
@@ -890,6 +904,8 @@ public partial class MainWindow
         _cloudReconnectPendingReason = reason;
         if (_cloudReconnectInProgress)
         {
+            _cloudReconnectPendingAfterCurrentRun = true;
+            _cloudReconnectPendingAfterCurrentRunReason = reason;
             HostAssets.AppendLog($"Silent cloud reconnect already running, marked pending: {reason}");
             return;
         }
@@ -928,6 +944,13 @@ public partial class MainWindow
         finally
         {
             _cloudReconnectInProgress = false;
+            if (_cloudReconnectPendingAfterCurrentRun)
+            {
+                var pendingReason = _cloudReconnectPendingAfterCurrentRunReason ?? "refresh-cloud-failed";
+                _cloudReconnectPendingAfterCurrentRun = false;
+                _cloudReconnectPendingAfterCurrentRunReason = null;
+                ScheduleSilentCloudReconnect(pendingReason);
+            }
         }
     }
 
@@ -935,6 +958,8 @@ public partial class MainWindow
     {
         _cloudReconnectAttemptCount = 0;
         _cloudReconnectPendingReason = null;
+        _cloudReconnectPendingAfterCurrentRun = false;
+        _cloudReconnectPendingAfterCurrentRunReason = null;
         _cloudReconnectTimer.Stop();
     }
 
@@ -942,11 +967,11 @@ public partial class MainWindow
     {
         var seconds = attemptCount switch
         {
-            <= 0 => 5,
-            1 => 15,
-            2 => 30,
-            3 => 60,
-            4 => 120,
+            <= 0 => 30,
+            1 => 90,
+            2 => 180,
+            3 => 300,
+            4 => 300,
             _ => 300
         };
 
@@ -1165,12 +1190,22 @@ public partial class MainWindow
         catch (Exception ex)
         {
             var message = FormatExceptionMessage(ex);
-            SyncStatus = $"个人扩展后台同步失败：{message}";
+            var isTransient = IsTransientNetworkException(ex);
+            SyncStatus = isTransient && IsWithinStartupSyncGracePeriod()
+                ? "网络尚未就绪，将在约 15 分钟内自动重试个人扩展同步..."
+                : $"个人扩展后台同步失败：{message}";
             HostAssets.AppendLog($"Personal sync background sync failed: runId={runId}, reason={reason}, durationMs={elapsed.ElapsedMilliseconds} -> {message}");
-            if (IsTransientNetworkException(ex))
+            if (isTransient)
             {
                 _backgroundPersonalSyncFailureCount = Math.Min(_backgroundPersonalSyncFailureCount + 1, 5);
-                var delaySeconds = Math.Min(15 * (1 << (_backgroundPersonalSyncFailureCount - 1)), 300);
+                var delaySeconds = _backgroundPersonalSyncFailureCount switch
+                {
+                    <= 1 => 30,
+                    2 => 90,
+                    3 => 180,
+                    4 => 300,
+                    _ => 300
+                };
                 _backgroundPersonalSyncRetryAfterUtc = DateTimeOffset.UtcNow.AddSeconds(delaySeconds);
                 HostAssets.AppendLog($"Personal sync background sync retry deferred: attempt={_backgroundPersonalSyncFailureCount}/5, delaySeconds={delaySeconds}");
             }
