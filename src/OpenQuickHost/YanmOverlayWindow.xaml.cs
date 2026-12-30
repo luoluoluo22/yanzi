@@ -2223,6 +2223,11 @@ public partial class YanmOverlayWindow : Window
             return "CapsLock";
         }
 
+        if (string.Equals(activationKey, YanmActivationKeys.RightCtrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return "右Ctrl";
+        }
+
         return "Win";
     }
 

@@ -238,7 +238,7 @@ public static class KeyboardDoubleTapService
     {
         settings ??= new YanmSettings();
         var normalizedKey = YanmActivationKeys.Normalize(settings.ActivationKey);
-        var supportsWinKeyboardTriggers = normalizedKey is YanmActivationKeys.Win or YanmActivationKeys.CapsLock;
+        var supportsWinKeyboardTriggers = normalizedKey is YanmActivationKeys.Win or YanmActivationKeys.CapsLock or YanmActivationKeys.RightCtrl;
         _winOverlayEnabled = settings.Enabled && supportsWinKeyboardTriggers && (settings.TriggerWinHold || settings.TriggerWinDoubleTap);
         _winHoldEnabled = settings.Enabled && supportsWinKeyboardTriggers && settings.TriggerWinHold;
         _winDoubleTapEnabled = settings.Enabled && supportsWinKeyboardTriggers && settings.TriggerWinDoubleTap;
@@ -469,6 +469,13 @@ public static class KeyboardDoubleTapService
                 return IsYanmTriggerKey(YanmActivationKeys.Win) ? HandleYanmTriggerDown(YanmActivationKeys.Win) : false;
         }
 
+        // 右Ctrl 按住触发燕幕时，后续按下普通键说明是在使用 Ctrl 组合键；
+        // 立即收起临时信息层，不吞掉任何组合键输入。
+        if (_winOverlayActive && IsYanmTriggerKey(YanmActivationKeys.RightCtrl))
+        {
+            CancelRightCtrlYanmHoldForChord();
+        }
+
         if (ShouldReleaseWinForYanmPassthrough())
         {
             ReleaseWinForYanmHold("key-passthrough");
@@ -513,6 +520,11 @@ public static class KeyboardDoubleTapService
         else
         {
             _rightCtrlDown = true;
+            // 右Ctrl 作为燕幕触发键时按住显示；不吞掉按键，保证 Ctrl 组合键照常送达。
+            if (IsYanmTriggerKey(YanmActivationKeys.RightCtrl))
+            {
+                HandleYanmTriggerDown(YanmActivationKeys.RightCtrl);
+            }
         }
 
         if (!isSecondTap)
@@ -564,6 +576,10 @@ public static class KeyboardDoubleTapService
             case VkRControl:
                 _rightCtrlDown = false;
                 releasedKind = ModifierTapKind.Control;
+                if (IsYanmTriggerKey(YanmActivationKeys.RightCtrl))
+                {
+                    HandleYanmTriggerUp(YanmActivationKeys.RightCtrl);
+                }
                 break;
             case VkLMenu:
                 _leftAltDown = false;
@@ -708,9 +724,25 @@ public static class KeyboardDoubleTapService
 
     private static bool IsPhysicalYanmTriggerDown(string key)
     {
-        return string.Equals(key, YanmActivationKeys.Win, StringComparison.OrdinalIgnoreCase)
-            ? _leftWinDown || _rightWinDown
-            : GetAsyncKeyState(VkCapsLock) < 0;
+        if (string.Equals(key, YanmActivationKeys.Win, StringComparison.OrdinalIgnoreCase))
+        {
+            return _leftWinDown || _rightWinDown;
+        }
+
+        if (string.Equals(key, YanmActivationKeys.RightCtrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return _rightCtrlDown || GetAsyncKeyState(VkRControl) < 0;
+        }
+
+        return GetAsyncKeyState(VkCapsLock) < 0;
+    }
+
+    private static void CancelRightCtrlYanmHoldForChord()
+    {
+        _winOverlayActive = false;
+        _hasReleasedWinForYanmHold = false;
+        _yanmTriggerDownTimestamp = 0;
+        InvokeOnUiInputPriority(() => _onWinRelease?.Invoke(), "rightctrl-chord-cancel");
     }
 
     private static bool HandleYanmTriggerUp(string key)
@@ -747,9 +779,17 @@ public static class KeyboardDoubleTapService
 
     private static bool HasBlockingModifiersForYanm(string key)
     {
-        return string.Equals(key, YanmActivationKeys.Win, StringComparison.OrdinalIgnoreCase)
-            ? HasNonWinModifiersPressed()
-            : _leftCtrlDown || _rightCtrlDown || _leftAltDown || _rightAltDown || _leftShiftDown || _rightShiftDown || _leftWinDown || _rightWinDown;
+        if (string.Equals(key, YanmActivationKeys.Win, StringComparison.OrdinalIgnoreCase))
+        {
+            return HasNonWinModifiersPressed();
+        }
+
+        if (string.Equals(key, YanmActivationKeys.RightCtrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return _leftCtrlDown || _leftAltDown || _rightAltDown || _leftShiftDown || _rightShiftDown || _leftWinDown || _rightWinDown;
+        }
+
+        return _leftCtrlDown || _rightCtrlDown || _leftAltDown || _rightAltDown || _leftShiftDown || _rightShiftDown || _leftWinDown || _rightWinDown;
     }
 
     private static bool IsYanmAllowedForForegroundProcess()
