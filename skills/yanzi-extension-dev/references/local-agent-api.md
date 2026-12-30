@@ -4,7 +4,7 @@ Yanzi exposes a localhost HTTP API for extension management, execution control, 
 
 ## Connection Details
 
-- **Base URL**: `http://127.0.0.1:53919`
+- **Base URL**: `http://127.0.0.1:<agentApiPort>` — Read `agentApiPort` from `%LOCALAPPDATA%\OpenQuickHost\appsettings.local.json` (commonly `42980` on active desktop installations; code default fallback in `AppSettingsModels.cs` is `53919`, and dev profiles may remap it in `HostRuntimeProfile.cs`).
 - **Authentication Header**: `X-Yanzi-Token: <token>` (Obtain token from `%LOCALAPPDATA%\OpenQuickHost\appsettings.local.json` under `agentApiToken`)
 
 ---
@@ -87,6 +87,12 @@ DELETE /v1/extensions/{id}
 ---
 
 ## 3. Extension Execution Control
+
+### Reload Extension
+```http
+POST /v1/extensions/{id}/reload
+```
+Refreshes the host extension catalog for `{id}` and restarts the extension if it is currently running.
 
 ### Run Extension
 ```http
