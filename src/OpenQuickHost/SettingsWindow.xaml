@@ -2259,7 +2259,7 @@
                                               Margin="0,6,0,0"
                                               Height="36"
                                               SelectionChanged="YanmActivationKey_SelectionChanged"/>
-                                    <TextBlock Text="Win 符合信息层预期，但会拦截系统开始菜单；CapsLock 更少冲突，但会改变原有大小写锁定习惯。" Foreground="{DynamicResource BrushTextSec}" FontSize="{DynamicResource FontSizeSmall}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Win 符合信息层预期，但会拦截系统开始菜单；CapsLock 更少冲突，但会改变原有大小写锁定习惯；右Ctrl 不影响开始菜单和大小写，但使用 Ctrl 组合键时会临时收起燕幕。" Foreground="{DynamicResource BrushTextSec}" FontSize="{DynamicResource FontSizeSmall}" Margin="0,6,0,0" TextWrapping="Wrap"/>
 
                                     <StackPanel Margin="0,10,0,0"
                                                 Visibility="{Binding YanmUsesCustomShortcut, Converter={StaticResource BooleanToVisibilityConverter}}">

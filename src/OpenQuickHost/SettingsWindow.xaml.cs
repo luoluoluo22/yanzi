@@ -365,6 +365,7 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
     [
         new(YanmActivationKeys.Win, "Win"),
         new(YanmActivationKeys.CapsLock, "CapsLock"),
+        new(YanmActivationKeys.RightCtrl, "右Ctrl"),
         new(YanmActivationKeys.Custom, "自定义快捷键")
     ];
 

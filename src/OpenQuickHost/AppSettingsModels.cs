@@ -646,6 +646,8 @@ public static class YanmActivationKeys
 
     public const string CapsLock = "CapsLock";
 
+    public const string RightCtrl = "RightCtrl";
+
     public const string Custom = "Custom";
 
     public static string Normalize(string? value)
@@ -653,6 +655,7 @@ public static class YanmActivationKeys
         return (value ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "capslock" => CapsLock,
+            "rightctrl" or "right-ctrl" or "right ctrl" or "右ctrl" => RightCtrl,
             "custom" => Custom,
             _ => Win
         };
